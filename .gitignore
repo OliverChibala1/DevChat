@@ -1,0 +1,16 @@
+dist/
+site.tar.gz
+android/.gradle/
+android/local.properties
+android/app/build/
+*.jks
+*.keystore
+.dev.vars
+.env
+.wrangler/
+.devchat-secrets/
+backups/
+.env.*
+*.pem
+*.key
+node_modules/

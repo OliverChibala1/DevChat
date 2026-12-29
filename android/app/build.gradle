@@ -1,0 +1,37 @@
+plugins { id 'com.android.application' }
+def devchatUrl = providers.gradleProperty('devchatUrl').orNull
+if (!devchatUrl) throw new GradleException('Provide -PdevchatUrl=https://YOUR-DEPLOYED-DOMAIN/')
+def uri = new URI(devchatUrl)
+if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.query || uri.fragment || (uri.path && uri.path != '/')) {
+ throw new GradleException('devchatUrl must be a root HTTPS origin.')
+}
+android {
+ namespace 'zm.devchat.app'
+ compileSdk 35
+ defaultConfig {
+  applicationId 'zm.devchat.app'
+  minSdk 26
+  targetSdk 35
+  versionCode 6
+  versionName '2.1.0-rc1'
+  buildConfigField 'String', 'DEVCHAT_URL', '"' + devchatUrl + '"'
+ }
+ buildFeatures { buildConfig true }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ signingConfigs {
+  if (System.getenv('DEVCHAT_KEYSTORE')) {
+   release {
+    storeFile file(System.getenv('DEVCHAT_KEYSTORE'))
+    storePassword System.getenv('DEVCHAT_KEYSTORE_PASSWORD')
+    keyAlias System.getenv('DEVCHAT_KEY_ALIAS')
+    keyPassword System.getenv('DEVCHAT_KEY_PASSWORD')
+   }
+  }
+ }
+ buildTypes {
+  release {
+   minifyEnabled false
+   if (System.getenv('DEVCHAT_KEYSTORE')) signingConfig signingConfigs.release
+  }
+ }
+}

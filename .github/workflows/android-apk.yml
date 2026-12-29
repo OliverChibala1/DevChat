@@ -1,0 +1,57 @@
+name: Build DevChat Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: "HTTPS DevChat server URL"
+        required: true
+permissions:
+  contents: read
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build test APK
+        env:
+          DEVCHAT_SERVER: ${{ inputs.server_url }}
+        run: gradle -p android assembleDebug "-PdevchatUrl=$DEVCHAT_SERVER"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DevChat-test-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Prepare release signing key (optional)
+        env:
+          KEYSTORE_B64: ${{ secrets.DEVCHAT_KEYSTORE_B64 }}
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/devchat-release.jks"
+            echo "DEVCHAT_RELEASE_READY=1" >> "$GITHUB_ENV"
+          fi
+      - name: Build signed release APK
+        if: env.DEVCHAT_RELEASE_READY == '1'
+        env:
+          DEVCHAT_SERVER: ${{ inputs.server_url }}
+          DEVCHAT_KEYSTORE: ${{ runner.temp }}/devchat-release.jks
+          DEVCHAT_KEYSTORE_PASSWORD: ${{ secrets.DEVCHAT_KEYSTORE_PASSWORD }}
+          DEVCHAT_KEY_ALIAS: ${{ secrets.DEVCHAT_KEY_ALIAS }}
+          DEVCHAT_KEY_PASSWORD: ${{ secrets.DEVCHAT_KEY_PASSWORD }}
+        run: gradle -p android assembleRelease "-PdevchatUrl=$DEVCHAT_SERVER"
+      - uses: actions/upload-artifact@v4
+        if: env.DEVCHAT_RELEASE_READY == '1'
+        with:
+          name: DevChat-release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {deriveVaultKey,sealVault,unsealVault} from '../worker/vault-crypto.js';
+const secret='local-vault-test-only-long',salt=crypto.getRandomValues(new Uint8Array(16));
+const key=await deriveVaultKey(secret,salt),account='fixture-account',snapshot={chats:[{handle:'alice'}],threads:{alice:[{body:'Private test text'}]}};
+assert.equal(key.extractable,false);
+const a=await sealVault(key,account,snapshot),b=await sealVault(key,account,snapshot);
+assert.notDeepEqual(a.iv,b.iv);
+assert.ok(!Buffer.from(a.cipher).includes('Private test text'));
+assert.deepEqual(await unsealVault(await deriveVaultKey(secret,salt),account,a.iv,a.cipher),snapshot);
+await assert.rejects(unsealVault(await deriveVaultKey('incorrect-long-passphrase',salt),account,a.iv,a.cipher));
+await assert.rejects(unsealVault(key,'wrong-account',a.iv,a.cipher));
+const altered=new Uint8Array(a.cipher);altered[0]^=1;await assert.rejects(unsealVault(key,account,a.iv,altered));
+await assert.rejects(deriveVaultKey('short',salt));
+console.log('PASS: local history vault authenticated encryption, unique IV, nonextractable key, cold-start decryption, wrong passphrase, account binding, tamper rejection.');

@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+// Run the actual theme controller with minimal browser-like services; no UI layout claims.
+const source=readFileSync('worker/app.js','utf8').split('const icons=')[0];
+const css=readFileSync('worker/style.css','utf8');
+const nodes={themeSelect:{value:''},authTheme:{textContent:''}},meta={content:''},doc={documentElement:{dataset:{}},getElementById:id=>nodes[id],querySelector:()=>meta};
+let saved='dark',osDark=false,onChange;
+const media={get matches(){return osDark},addEventListener:(event,fn)=>{onChange=fn}};
+const storage={getItem:()=>saved,setItem:(key,value)=>{assert.equal(key,'devchat-theme');saved=value}};
+const context={document:doc,matchMedia:()=>media,localStorage:storage};
+runInNewContext(source,context);
+assert.equal(doc.documentElement.dataset.theme,'dark');
+assert.equal(nodes.themeSelect.value,'dark');
+assert.equal(meta.content,'#101827');
+nodes.authTheme.onclick();
+assert.equal(doc.documentElement.dataset.theme,'light');assert.equal(saved,'light');
+nodes.themeSelect.value='system';nodes.themeSelect.onchange();
+assert.equal(saved,'system');assert.equal(doc.documentElement.dataset.theme,'light');
+osDark=true;onChange();assert.equal(doc.documentElement.dataset.theme,'dark');
+nodes.themeSelect.value='light';nodes.themeSelect.onchange();osDark=false;onChange();osDark=true;onChange();
+assert.equal(doc.documentElement.dataset.theme,'light');assert.equal(saved,'light');
+const reopened={document:doc,matchMedia:()=>media,localStorage:storage};
+runInNewContext(source,reopened);
+assert.equal(doc.documentElement.dataset.theme,'light');
+for(const surface of ['.sidebar','.conversation','.messageBubble','.composer','dialog','.vaultMessage','.profilePresence','.auth'])assert.ok(css.includes('[data-theme="dark"] '+surface),surface+' dark style');
+console.log('PASS: theme choice, auth toggle, preference persistence, device-theme changes, explicit override and dark-style selectors.');
