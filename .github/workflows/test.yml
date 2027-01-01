@@ -5,10 +5,35 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            vercel-chat/package-lock.json
+      - run: npm ci
+      - run: npm ci --prefix vercel-chat
       - run: npm test
       - run: npm run validate
+      - run: node scripts/test-vercel.mjs
+      - run: node scripts/test-forward.mjs
+      - name: Check deployment bundles
+        run: |
+          web=$(node scripts/vercel-chat.mjs)
+          node --check "$web/server/engine.mjs"
+          node --check "$web/api/gateway.mjs"
+          node --check "$web/public/app.js"
+          node scripts/android-assets.mjs "$RUNNER_TEMP/android"
+          node --check "$RUNNER_TEMP/android/shell/app.js"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Exercise Android network fallback
+        run: |
+          javac -d "$RUNNER_TEMP" android/app/src/main/java/zm/devchat/app/DevChatRoute.java android/tests/DevChatRouteTest.java
+          java -ea -cp "$RUNNER_TEMP" zm.devchat.app.DevChatRouteTest
