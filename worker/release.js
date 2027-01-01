@@ -12,7 +12,7 @@ function pushConfig(env){
    return {jwk,key,subject};
  }catch{return null}
 }
-function featureConfig(env){return {emailReady:emailConfigured(env),pushPublicKey:pushConfig(env)?.key||null,turnReady:!!(env.DEVCHAT_TURN_KEY_ID&&env.DEVCHAT_TURN_TOKEN),callsReady:true}}
+function featureConfig(env){return {emailReady:emailConfigured(env),pushPublicKey:pushConfig(env)?.key||null,turnReady:!!(env.DEVCHAT_TURN_KEY_ID&&env.DEVCHAT_TURN_TOKEN),callsReady:env.DEVCHAT_CALLS==='true',...mediaLimits(env)}}
 async function sendAccountMail(env,to,purpose,code){
  const subject=purpose==='verify'?'Verify your DevChat email':'Reset your DevChat password';
  const text=purpose==='verify'?'Your DevChat email verification code is: ':'Your DevChat password reset code is: ';
@@ -33,21 +33,21 @@ async function unauthEmail(request,env,url,ctx){
  if(!['/api/email/reset-request','/api/email/reset-confirm'].includes(url.pathname)||request.method!=='POST')return null;
  const db=env.DB,ip=request.headers.get('cf-connecting-ip')||'unknown',b=await input(request);
  if(!emailConfigured(env))return fail('Email recovery is not configured. Use your saved recovery code.',503);
- const handle=clean(b.handle,24).toLowerCase(),email=privateEmail(b.email);
- if(!validHandle(handle)||!email)return fail('Enter your username and email address.');
+ const email=privateEmail(b.email);
+ if(!email)return fail('Enter your email address.');
  if(url.pathname.endsWith('reset-request')){
    const ok=await limit(db,'email-reset-ip:'+ip,20,HOUR);
    if(!ok)return fail('Too many requests. Try again later.',429);
-   const generic=json({ok:true,message:'If the username and verified email match an account, a reset code has been sent.'});
-   if(!await limit(db,'email-reset-account:'+handle,3,HOUR))return generic;
-   const p=await db.prepare('SELECT id,email FROM profiles WHERE handle=? AND email=? AND email_verified=1').bind(handle,email).first();
+   const generic=json({ok:true,message:'If this email matches an account, a reset code has been sent.'});
+   if(!await limit(db,'email-reset-account:'+email,3,HOUR))return generic;
+   const p=await db.prepare('SELECT id,email FROM profiles WHERE lower(trim(email))=? AND (email_verified=1 OR email_login=1) AND (SELECT count(*) FROM profiles WHERE lower(trim(email))=?)=1').bind(email,email).first();
    if(p&&!await suspended(db,p.id)){const delivery=issueEmailCode(db,env,p,'reset').catch(()=>{});if(ctx?.waitUntil)ctx.waitUntil(delivery);else await delivery}
    return generic;
  }
- if(!passwordOk(b.password)||!normalizedCode(b.code))return fail('Enter the reset code and a password of 12–128 characters.');
- if(!await limit(db,'email-confirm-ip:'+ip,50,HOUR)||!await limit(db,'email-confirm-account:'+handle,10,HOUR))return fail('Too many attempts. Try again later.',429);
+ if(!passwordOk(b.password)||!normalizedCode(b.code))return fail('Enter the reset code and a password of 6–128 characters.');
+ if(!await limit(db,'email-confirm-ip:'+ip,50,HOUR)||!await limit(db,'email-confirm-account:'+email,10,HOUR))return fail('Too many attempts. Try again later.',429);
  const hash=await digest(normalizedCode(b.code)),now=Date.now();
- const p=await db.prepare("SELECT p.id FROM profiles p JOIN email_tokens t ON t.profile_id=p.id WHERE p.handle=? AND p.email=? AND p.email_verified=1 AND t.email=p.email AND t.token_hash=? AND t.purpose='reset' AND t.expires_at>?").bind(handle,email,hash,now).first();
+ const p=await db.prepare("SELECT p.id FROM profiles p JOIN email_tokens t ON t.profile_id=p.id WHERE lower(trim(p.email))=? AND (p.email_verified=1 OR p.email_login=1) AND t.email=p.email AND t.token_hash=? AND t.purpose='reset' AND t.expires_at>?").bind(email,hash,now).first();
  if(!p||await suspended(db,p.id))return fail('Invalid or expired email recovery code.',401);
  if(typeof env.DEVCHAT_AUTH_PEPPER!=='string'||env.DEVCHAT_AUTH_PEPPER.length<32)return fail('Account service is unavailable.',503);
  const d=await credentialData(b.password,env.DEVCHAT_AUTH_PEPPER);
@@ -55,9 +55,9 @@ async function unauthEmail(request,env,url,ctx){
  // cannot reuse it; a failed update requires a fresh reset request.
  const consumed=await db.prepare("DELETE FROM email_tokens WHERE token_hash=? AND profile_id=? AND purpose='reset' AND expires_at>? RETURNING profile_id").bind(hash,p.id,now).first();
  if(!consumed)return fail('Invalid or already used recovery code.',401);
- const changed=await db.prepare("UPDATE credentials SET salt=?,verifier=?,recovery_hash=?,updated_at=? WHERE profile_id=? AND EXISTS(SELECT 1 FROM profiles WHERE id=credentials.profile_id AND email_verified=1 AND email=?) RETURNING profile_id").bind(d.salt,d.verifier,d.recoveryHash,now,p.id,email).first();
+ const changed=await db.prepare("UPDATE credentials SET salt=?,verifier=?,recovery_hash=?,updated_at=? WHERE profile_id=? AND EXISTS(SELECT 1 FROM profiles WHERE id=credentials.profile_id AND (email_verified=1 OR email_login=1) AND lower(trim(email))=?) RETURNING profile_id").bind(d.salt,d.verifier,d.recoveryHash,now,p.id,email).first();
  if(!changed)return fail('Your account email changed. Request another recovery code.',401);
- await db.batch([db.prepare('DELETE FROM email_tokens WHERE profile_id=?').bind(p.id),db.prepare('DELETE FROM sessions WHERE profile_id=?').bind(p.id),db.prepare('DELETE FROM push_subscriptions WHERE profile_id=?').bind(p.id)]);
+ await db.batch([db.prepare('UPDATE profiles SET email_verified=1 WHERE id=? AND lower(trim(email))=?').bind(p.id,email),db.prepare('DELETE FROM email_tokens WHERE profile_id=?').bind(p.id),db.prepare('DELETE FROM sessions WHERE profile_id=?').bind(p.id),db.prepare('DELETE FROM push_subscriptions WHERE profile_id=?').bind(p.id)]);
  return newSession(db,p.id,{profile:await ownProfile(db,p.id),recoveryCode:d.recoveryCode});
 }
 async function emailRoutes(request,env,url,id){
@@ -137,37 +137,100 @@ async function vapidAuthorization(cfg,endpoint){
  const signature=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},key,encoder.encode(jwt));
  return 'vapid t='+jwt+'.'+b64u(signature)+', k='+cfg.key;
 }
-async function deliverPush(env,targetIds){
- const cfg=pushConfig(env);if(!cfg)return;
- const db=env.DB;
- for(const id of [...new Set(targetIds)].slice(0,21)){
-   const endpoints=(await db.prepare('SELECT endpoint FROM push_subscriptions WHERE profile_id=? ORDER BY created_at DESC LIMIT 5').bind(id).all()).results;
-   for(const item of endpoints){
-     const endpoint=safePushEndpoint(item.endpoint);if(!endpoint)continue;
-     try{const authorization=await vapidAuthorization(cfg,endpoint);const response=env.DEVCHAT_TEST_PUSH?.send?await env.DEVCHAT_TEST_PUSH.send({endpoint,authorization}):await fetch(endpoint,{method:'POST',headers:{Authorization:authorization,TTL:'60',Urgency:'normal',Topic:'devchat-update'},redirect:'error',signal:AbortSignal.timeout(5000)});
-       if(response.status===404||response.status===410)await db.prepare('DELETE FROM push_subscriptions WHERE endpoint=?').bind(endpoint).run();
-     }catch{}
-   }
+async function deliverPush(env,targetIds,call=false){
+ const cfg=pushConfig(env);
+ if(!cfg||!targetIds.length)return;
+ const ids=[...new Set(targetIds)].slice(0,21);
+ const endpoints=(await env.DB.prepare(`SELECT p.endpoint FROM push_subscriptions p
+   JOIN sessions s ON p.session_hash=s.token_hash AND p.profile_id=s.profile_id
+   WHERE s.expires_at>? AND p.profile_id IN (${ids.map(()=>'?').join(',')}) ORDER BY p.created_at DESC`)
+   .bind(Date.now(),...ids).all()).results;
+ // Limit concurrent connections and sign once per provider, even for groups.
+ const signed=new Map();
+ async function send(item){
+   const endpoint=safePushEndpoint(item.endpoint);if(!endpoint)return;
+   try{
+     const origin=new URL(endpoint).origin;
+     if(!signed.has(origin))signed.set(origin,vapidAuthorization(cfg,endpoint));
+     const authorization=await signed.get(origin);
+     const response=env.DEVCHAT_TEST_PUSH?.send?await env.DEVCHAT_TEST_PUSH.send({endpoint,authorization}):
+       await fetch(endpoint,{method:'POST',headers:{Authorization:authorization,TTL:call?'40':'300',
+         Urgency:call?'high':'normal',Topic:call?'devchat-call':'devchat-update'},
+         redirect:'error',signal:AbortSignal.timeout(5000)});
+     if(response.status===404||response.status===410)
+       await env.DB.prepare('DELETE FROM push_subscriptions WHERE endpoint=?').bind(endpoint).run();
+   }catch{}
  }
+ for(let i=0;i<endpoints.length;i+=5)await Promise.all(endpoints.slice(i,i+5).map(send));
 }
 function later(ctx,promise){if(ctx?.waitUntil)ctx.waitUntil(promise.catch(()=>{}));else return promise.catch(()=>{})}
-async function notifyConversation(env,ctx,group,recipient,sender){
- if(!pushConfig(env))return;
- try{const ids=group?(await env.DB.prepare('SELECT profile_id FROM group_members WHERE group_id=? AND profile_id<>?').bind(group,sender).all()).results.map(p=>p.profile_id):recipient!==sender?[recipient]:[];
- await later(ctx,deliverPush(env,ids));}catch{}
+async function notifyConversation(env,ctx,group,recipient,sender,body='',call=false){
+ if(!pushConfig(env)||!group&&recipient===sender)return;
+ return later(ctx,(async()=>{
+   const peer=group?'group:'+group:(await getProfile(env.DB,sender)).handle;
+   const targets=(await env.DB.prepare(`SELECT p.id,p.handle,p.preferences FROM profiles p
+     WHERE ${group?'p.id IN (SELECT profile_id FROM group_members WHERE group_id=?)':'p.id=?'}
+     AND p.id<>? AND NOT EXISTS(SELECT 1 FROM chat_settings c WHERE c.owner=p.id AND c.peer=? AND c.muted=1)
+     AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner=p.id AND b.peer=?) OR (b.owner=? AND b.peer=p.id))
+     AND EXISTS(SELECT 1 FROM push_subscriptions s WHERE s.profile_id=p.id)`)
+     .bind(group||recipient,sender,peer,sender,sender).all()).results;
+   await deliverPush(env,targets.filter(p=>wantsAlert(JSON.parse(p.preferences),group,p.handle,body)).map(p=>p.id),call);
+ })());
 }
-async function pushRoutes(request,env,url,id){
- const db=env.DB,path=url.pathname;
- if(!['/api/push/subscribe','/api/push/unsubscribe'].includes(path)||request.method!=='POST')return null;
+// Android only needs a count. Keep names and message bodies off the background connection.
+async function inboxCount(db,id,me,since){
+ const serverTime=Date.now(),prefs=JSON.parse(me.preferences);
+ let count=0;
+ if(since>0&&since<serverTime&&wantsAlert(prefs,false)){
+   const result=await db.prepare(`SELECT count(*) AS total FROM messages m
+     JOIN profiles p ON p.id=m.sender
+     LEFT JOIN receipts r ON r.owner=m.recipient AND r.peer=m.sender
+     WHERE m.recipient=? AND m.sender<>m.recipient AND m.id>coalesce(r.read_id,0)
+       AND m.created_at>? AND m.created_at<=?
+       AND NOT EXISTS(SELECT 1 FROM chat_settings c WHERE c.owner=m.recipient AND c.peer=p.handle AND c.muted=1)
+       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner=m.recipient AND b.peer=m.sender) OR (b.owner=m.sender AND b.peer=m.recipient))`)
+     .bind(id,since,serverTime).first();
+   count=result.total;
+ }
+ if(since>0&&since<serverTime&&!prefs.dnd&&!prefs.silent&&!prefs.muteGroups){
+   const groups=await db.prepare(`SELECT ${prefs.mentionsOnly?'m.body':'count(*) AS total'} FROM group_members gm
+     JOIN group_messages m ON gm.group_id=m.group_id AND m.id>gm.read_id
+     WHERE gm.profile_id=? AND m.sender<>gm.profile_id AND m.created_at>? AND m.created_at<=?
+       AND NOT EXISTS(SELECT 1 FROM chat_settings c WHERE c.owner=gm.profile_id AND c.peer='group:'||gm.group_id AND c.muted=1)
+       AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner=gm.profile_id AND b.peer=m.sender) OR (b.owner=m.sender AND b.peer=gm.profile_id))
+       ${prefs.mentionsOnly?'AND instr(lower(m.body),?)>0 ORDER BY m.id DESC LIMIT 200':''}`)
+     .bind(id,since,serverTime,...(prefs.mentionsOnly?['@'+me.handle]:[])).all();
+   count+=prefs.mentionsOnly?groups.results.filter(m=>wantsAlert(prefs,true,me.handle,m.body)).length:groups.results[0].total;
+ }
+ return json({account_id:id,serverTime,count:Math.min(count,100)});
+}
+async function pushRoutes(request,env,url,auth,me){
+ const db=env.DB,path=url.pathname,{id,hash}=auth;
+ if(path==='/api/inbox'&&request.method==='GET'){
+   const since=url.searchParams.get('since');
+   if(!/^\d{1,16}$/.test(since))return fail('Invalid checkpoint.');
+   return inboxCount(db,id,me,Number(since));
+ }
+ if(!['/api/push/subscribe','/api/push/unsubscribe','/api/push/status'].includes(path)||request.method!=='POST')return null;
  const b=await input(request),endpoint=safePushEndpoint(b.endpoint);
  if(!endpoint)return fail('Unsupported or invalid notification subscription.');
- if(path.endsWith('unsubscribe')){await db.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND profile_id=?').bind(endpoint,id).run();return json({ok:true})}
+ if(path.endsWith('unsubscribe')){
+   await db.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND profile_id=?').bind(endpoint,id).run();
+   return json({ok:true});
+ }
+ if(path.endsWith('status')){
+   const row=await db.prepare('SELECT 1 FROM push_subscriptions WHERE endpoint=? AND profile_id=? AND session_hash=?').bind(endpoint,id,hash).first();
+   return json({active:!!row});
+ }
  if(!pushConfig(env))return fail('Notifications are not configured on this server.',503);
  if(!await limit(db,'push-sub:'+id,20,HOUR))return fail('Too many notification registrations.',429);
- const count=await db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE profile_id=?').bind(id).first(),existing=await db.prepare('SELECT profile_id FROM push_subscriptions WHERE endpoint=?').bind(endpoint).first();
- if(existing&&existing.profile_id!==id)return fail('This subscription is associated with another account. Disable and enable notifications again.',409);
- if(count.n>=5&&!existing)return fail('Too many registered devices.',429);
- await db.prepare('INSERT INTO push_subscriptions(endpoint,profile_id,created_at) VALUES(?,?,?) ON CONFLICT(endpoint) DO UPDATE SET created_at=excluded.created_at').bind(endpoint,id,Date.now()).run();return json({ok:true});
+ await db.prepare('DELETE FROM push_subscriptions WHERE profile_id=? AND (session_hash IS NULL OR NOT EXISTS (SELECT 1 FROM sessions WHERE token_hash=session_hash AND expires_at>?))').bind(id,Date.now()).run();
+ const result=await db.prepare(`INSERT INTO push_subscriptions(endpoint,profile_id,created_at,session_hash)
+   SELECT ?,?,?,? WHERE (SELECT COUNT(*) FROM push_subscriptions WHERE profile_id=? AND endpoint<>?)<5
+   ON CONFLICT(endpoint) DO UPDATE SET created_at=excluded.created_at,session_hash=excluded.session_hash
+     WHERE push_subscriptions.profile_id=excluded.profile_id RETURNING profile_id`).bind(endpoint,id,Date.now(),hash,id,endpoint).first();
+ if(!result)return fail('Device limit reached or subscription already in use. Disable notifications on another device first.',409);
+ return json({ok:true});
 }
 // One-to-one WebRTC calls: the server relays signaling only, not media.
 const CALL_RE=/^[0-9a-f-]{36}$/;
@@ -204,7 +267,7 @@ async function callRoutes(request,env,url,id,ctx){
    // Conditional insert excludes simultaneous active calls for either participant.
    const result=await db.prepare("INSERT INTO call_sessions(id,caller,callee,mode,state,offer,created_at,updated_at,expires_at,caller_seen,callee_seen) SELECT ?,?,?,?,'ringing',?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM call_sessions WHERE state IN ('ringing','accepted') AND expires_at>? AND (caller IN (?,?) OR callee IN (?,?))) RETURNING id").bind(call,id,peer.id,mode,offer,now,now,now+45000,now,now,now,id,peer.id,id,peer.id).first();
    if(!result)return fail('One of the participants is already in a call.',409);
-   await later(ctx,deliverPush(env,[peer.id]));return json({call:publicCall(await callParticipant(db,id,call),id)});
+   await notifyConversation(env,ctx,null,peer.id,id,'',true);return json({call:publicCall(await callParticipant(db,id,call),id)});
  }
  const call=url.searchParams.get('id');if(!CALL_RE.test(call||''))return fail('Call not found.',404);
  const c=await callParticipant(db,id,call);if(!c)return fail('Call not found.',404);
