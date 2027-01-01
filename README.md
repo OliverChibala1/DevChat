@@ -1,53 +1,74 @@
 # DevChat
-**Version 2.1.0 — release candidate 1**
 
-An independently hosted, installable conversation and collaboration platform for developers. Own your account, application domain, code, database and media storage.
+**Where Developers Connect, Collaborate & Create.**
 
-## Application
-- An independent DevChat username/password account, profile photo, editable about/role/skills, private email, email verification and password recovery (when email is configured), and recovery codes.
-- Live online/last-seen indicators with an account privacy toggle; presence expires after 75 seconds without a foreground heartbeat.
-- Light, dark and device theme modes saved locally, available on the sign-in screen and in profile settings.
-- Direct text messages, personal notes, private project groups, copyable code snippets, voice notes, photos and file attachments.
-- One-to-one voice and video calling with WebRTC signaling; microphone/camera controls and incoming call handling. Requires both users online with DevChat open. TURN is strongly recommended.
-- Opt-in browser push notifications (generic activity notifications; no private message text in push requests).
-- Optional persistent local message queue and passphrase-locked recent text/code history for offline use. Reconnect and sign in to deliver queued text/code; media requires connectivity.
-- User blocking, message/user reporting, and a restricted administrator dashboard supporting report resolution, suspension, reinstatement and audit records.
-- Installable progressive web app (PWA), with separate Android wrapper source and a GitHub build workflow.
+Connect with fellow developers, exchange ideas, share code, solve problems and build incredible projects together.
 
-DevChat has its own visual identity; the independent deployment uses no other login service. Emails appear only to the account owner in the app. Users' display names and photos are visible to registered users.
+[**Open DevChat**](https://devchat-oliver.vercel.app/) · [**Download Android APK**](https://devchat-android.vercel.app/DevChat-3.3.1.apk) · [**Installation guide and QR code**](https://devchat-android.vercel.app/)
+
+## Get started
+
+| Platform | How to join |
+| --- | --- |
+| Web | Open [devchat-oliver.vercel.app](https://devchat-oliver.vercel.app/) in a browser. Choose **Create Account** or sign in with your email and password. |
+| Android 8+ | Install the [signed DevChat 3.3.1 APK](https://devchat-android.vercel.app/DevChat-3.3.1.apk) (11.7 MB). On a slow connection, use the [resumable download](https://devchat-android.vercel.app/). |
+| Other phones and tablets | Open the web app and choose **Add to Home Screen** or **Install app** if your browser offers it. |
+
+The web app and APK share accounts and messages. If the Vercel links time out, try the [alternate web and Android page](https://devchat.oliverchibala.workers.dev/download). To invite someone, share the web link or open **Profile → Invite friends**.
+
+Register with a name, email address and password. DevChat generates your unique handle. **Keep your recovery code somewhere private.** The hosted app currently uses saved codes for password recovery. Email delivery and SMS verification require additional provider setup.
+
+## Collaborate in a chat
+
+- **Review code together.** Share a snippet, select a line range, attach a voice note or task, then compare a revision with the original and accept a solution.
+- **Organize projects.** Create a private group, invite teammates, assign roles and track work on the project board.
+- **Stay in touch.** Send direct messages, voice notes, photos and files. Use one-to-one audio and video calls when both people are online. Some networks require a WebRTC relay.
+- **Manage your availability.** Choose a theme, control presence and directory visibility, and configure notifications under **Profile → Notifications & storage**.
+
+Messages are stored on the server and do not have end-to-end encryption. The optional passphrase-protected history vault protects a local copy on your device. Read the [security notes](SECURITY.md) before sharing sensitive information.
 
 ## Run locally
-Install Node.js 24 and npm. No npm dependencies are required by the Worker source.
-```bash
+
+Use Node.js 24 or newer and npm. Run the following from the repository root.
+
+```sh
+npm ci
+npm run dev:local
+```
+
+Visit [localhost:3000](http://localhost:3000/). Local accounts and conversations stay in `.devchat-local/` on this computer. Use test accounts here. See [Local testing](LOCAL-TESTING.md) for a two-person code review walkthrough.
+
+### Verify the build
+
+```sh
+npm ci --prefix vercel-chat
 npm test
 npm run validate
-npm run dev
+node scripts/test-vercel.mjs
+node scripts/test-forward.mjs
 ```
-The local preview uses an **in-memory test database and mock storage**, not your production database. Do not expose it publicly. The release tests use fixtures and simulated provider responses.
 
-## Your GitHub repository
-Extract the ZIP and open its folder in VS Code. Open Terminal in that folder. If the repository is already empty, copy its HTTPS URL from GitHub:
-```bash
-git init
-git add .
-git commit -m "DevChat 2.1 release candidate"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/DevChat.git
-git push -u origin main
+The browser suites also require Firefox. Set `FIREFOX_BIN` if Firefox is installed outside `/usr/bin/firefox`.
+
+```sh
+npm run test:e2e
+node scripts/test-android-shell.mjs
 ```
-If the folder is already a Git repository, check `git status` and `git remote -v` first; do not replace an existing remote or force-push. The public repository should contain the source, not the app's real user data, credentials, recovery codes, private keys, database exports or release keystore. The included .gitignore excludes common secret and build paths. Review staged files before committing.
 
-## Hosting and installation
-Read **DEPLOYMENT.md** for Cloudflare Worker + D1 + R2 setup, optional services, administration, custom domain, phone installation, GitHub Actions and backup instructions. Deployment creates a **new** independent database; existing hosted accounts, media and conversations do not automatically transfer.
+## Project guide
 
-## Project structure
-- `worker/page.html`, `worker/style.css`, `worker/app.js`, `worker/enhancements.js`: user interface.
-- `worker/auth.js`, `worker/release.js`, `worker/index.js`: API and authorization.
-- `worker/vault-crypto.js`: encrypted local offline history helper, not a chat encryption protocol.
-- `drizzle/`: ordered database migrations. Do not edit migrations already applied to your database.
-- `scripts/`: build, tests, smoke-check, push key creation and database export.
-- `android/`: Android WebView wrapper, requires compilation and device testing.
-- `.github/workflows/`: test, manual Cloudflare deployment and APK builds.
+| Location | Purpose |
+| --- | --- |
+| [worker](worker/) | Web client, shared API, authentication, collaboration and media |
+| [vercel-chat](vercel-chat/) | Vercel Function and libSQL adapter for Turso |
+| [android](android/) | Android client, signed app assets and network fallback |
+| [download-site](download-site/) | Android download page, QR codes and file verification |
+| [legacy-address](legacy-address/) | Alternate address that forwards to the same Vercel service |
+| [drizzle](drizzle/) | Ordered SQL migrations |
+| [scripts](scripts/) | Builds, local preview, test suites and release packaging |
 
-## Release status
-Read **RELEASE-NOTES.md** before inviting the public. This is a tested source release candidate, not a claim of complete production readiness. **DevChat messages are not end-to-end encrypted.** The server stores message data for delivery; the local vault protects only the device-local cache. Online media and accounts depend on the host. A security review, real device/hosting tests, and additional functionality are required for a broadly accessible messaging service.
+Read [deployment](DEPLOYMENT.md), [Android installation](ANDROID-INSTALLATION.md), the [release checklist](PRODUCTION-CHECKLIST.md) and the [changelog](CHANGELOG.md).
+
+DevChat includes [qrcode-generator](worker/vendor/LICENSE-qrcode.txt) and [Noto Color Emoji](android/app/src/main/assets/NotoColorEmoji-LICENSE.txt) under their respective licenses.
+
+**Owner · DevOliver@2026**
