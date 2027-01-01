@@ -14,3 +14,25 @@ backups/
 *.pem
 *.key
 node_modules/
+
+android/build/
+.devchat-local/
+
+# Machine-specific deployment state and private credentials
+/wrangler.toml
+.vercel/
+.dev.vars.*
+*.p12
+*.pfx
+*.jwk
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+
+# Distribute signed app packages through the download site
+*.apk
+*.aab
+*.idsig
+*.apks
