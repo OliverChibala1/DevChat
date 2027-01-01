@@ -1,0 +1,53 @@
+/* Phone layout for the signed shell. */
+.android body{overscroll-behavior:none}
+.android [hidden]{display:none!important}
+.android .ticks{font-size:13px;letter-spacing:-3px;padding-right:4px;color:var(--muted);font-weight:700}
+.android .ticks.read{color:#0075cb}
+.android[data-theme=dark] .ticks.read{color:#5bcfff}
+.android .reconnect{position:fixed;z-index:150;top:12px;left:50%;transform:translateX(-50%);max-width:91vw;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;border:1px solid var(--line);padding:14px 22px;border-radius:30px;background:var(--ink);color:var(--paper);box-shadow:0 5px 16px #001e3620;font-weight:600}
+.android .reconnect{top:auto;bottom:80px}
+.android .shareTo{display:flex;align-items:center;gap:12px}
+.android .shareSnippet{white-space:pre-wrap;background:var(--canvas);border-radius:12px;padding:14px;max-height:22dvh;overflow:auto}
+.android .sendPreview{display:block;max-width:100%;max-height:36dvh;object-fit:contain;border-radius:12px;margin:10px auto}
+.android .mediaGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.android .mediaPhoto{padding:0;aspect-ratio:1;overflow:hidden;display:block;border-radius:6px}
+.android .mediaPhoto img{display:block;width:100%;height:100%;object-fit:cover}
+.android .mediaGrid>:not(.mediaPhoto){grid-column:1/-1}
+.android .mediaRows small{display:block;font-size:12px;color:var(--muted);margin-top:4px}
+.android .mediaRows .textBtn{margin:0 0 12px 6px}
+.android .messageBubble{border-radius:5px 18px 18px;box-shadow:0 1px 3px #0615291c}
+.android .outgoing .messageBubble{border-radius:18px 5px 18px 18px}
+.android .messages{background:radial-gradient(ellipse at 0 0,#20c7980a,transparent 70%),var(--canvas)}
+.android .messages.pattern{background-image:radial-gradient(var(--line) 1px,transparent 1px);background-size:18px 18px}
+.android .messageFooter{display:flex;align-items:center;justify-content:flex-end;gap:5px}
+.android .messageFooter .more{min-height:26px;padding:0 4px}
+.android .threadTop{box-shadow:0 3px 12px #00000008}
+.android .messageBubble .attachmentPhoto{border-radius:12px}
+.android .chatFilters{scrollbar-width:none}
+.android .composer{border-radius:26px;box-shadow:0 2px 10px #001a3014}
+.android .composer textarea{font-size:16px}
+.android :is(.micBtn,.sendBtn,.fab){border-radius:50%}
+.android .fab{box-shadow:0 6px 15px #00795d40}
+.android .avatar:not(.groupAvatar){border-radius:50%}
+.android .chatRow{min-height:74px}
+.android .chatName{font-size:16px;letter-spacing:-.02em}
+.android .preview{font-size:14px}
+.android .chatRow .count{min-width:21px;min-height:21px}
+.android .wordmark{font-size:27px}
+.android .chatFilters .active{font-weight:700}
+.android .menuItem{min-height:48px}
+.android .railBtn .icon{width:22px;height:22px}
+.android .railBtn.active .icon{color:var(--accent-dark)}
+.android .sheet.menu:before{content:"";width:32px;height:4px;background:var(--line);border-radius:8px;justify-self:center;margin-bottom:12px}
+@media(max-width:660px){
+ .android .threadTop .avatar{width:38px;height:38px}
+ .android .threadTop .iconBtn{width:34px;padding:5px;flex-shrink:0}
+ .android #peerName{font-size:16px}
+ .android .railMain{gap:2px}
+ .android .sidebarFoot{font-size:12px}
+ .android .threadTop{height:64px;min-height:64px}
+ .android .messages{padding-inline:10px}
+ .android .composer{margin:6px 8px 10px}
+ .android .menu.sheet{width:100%;margin:0 auto;border-bottom-left-radius:0;border-bottom-right-radius:0}
+}
+@media(max-width:374px){.android .threadTop .iconBtn{width:30px}.android .threadTop .avatar{width:30px;height:30px}}

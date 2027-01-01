@@ -12,10 +12,11 @@ android {
   applicationId 'zm.devchat.app'
   minSdk 26
   targetSdk 35
-  versionCode 6
-  versionName '2.1.0-rc1'
+  versionCode 11
+  versionName '3.3.1'
   buildConfigField 'String', 'DEVCHAT_URL', '"' + devchatUrl + '"'
  }
+ sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/devchat'))
  buildFeatures { buildConfig true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  signingConfigs {
@@ -35,3 +36,20 @@ android {
   }
  }
 }
+
+dependencies {
+ implementation 'androidx.webkit:webkit:1.12.1'
+ implementation 'androidx.core:core:1.13.0'
+ implementation 'androidx.collection:collection:1.1.0'
+ implementation 'androidx.profileinstaller:profileinstaller:1.3.1'
+}
+
+def bundleShell = tasks.register('bundleShell', Exec) {
+ workingDir rootProject.projectDir.parentFile
+ inputs.dir('../../worker')
+ inputs.dir('../client')
+ inputs.files('../../scripts/client.mjs', '../../scripts/android-assets.mjs')
+ outputs.dir(layout.buildDirectory.dir('generated/devchat'))
+ commandLine 'node', 'scripts/android-assets.mjs', layout.buildDirectory.dir('generated/devchat').get().asFile
+}
+tasks.named('preBuild').configure { dependsOn bundleShell }
