@@ -1,6 +1,10 @@
 // Browser-side release features. No private service credentials are shipped to the client.
-let features={emailReady:false,pushPublicKey:null,turnReady:false,callsReady:false},isAdmin=false,offlineEnabled=false,queueBusy=false,queueRows=[],queueDbPromise=null,reportDraft=null,adminView='open',callSession=null,callPollBusy=false,incomingBusy=false,vaultSession=null,vaultMode='unlock',vaultWrite=Promise.resolve(),vaultSelected=null;
-function configureFeatures(c){features={...features,...c};show('emailRecoveryOpen',!!features.emailReady)}
+let features={emailReady:false,pushPublicKey:null,turnReady:false,callsReady:false,mediaMode:'d1'},isAdmin=false,offlineEnabled=false,queueBusy=false,queueRows=[],queueDbPromise=null,reportDraft=null,adminView='open',callSession=null,callPollBusy=false,incomingBusy=false,vaultSession=null,vaultMode='unlock',vaultWrite=Promise.resolve(),vaultSelected=null;
+function configureFeatures(c){features={...features,...c};
+ MAX_RECORD_MS=features.maxVoiceDurationMs||60000;MAX_RECORD_BYTES=features.maxAudioBytes||512*1024;MAX_FILE_BYTES=features.maxFileBytes||512*1024;
+
+ text('mediaAllowance',features.mediaMode==='r2'?'Media storage: up to 2-minute voice notes and 10 MB files.':'Free media: voice notes up to 60 seconds / 512 KiB; photos and files up to 512 KiB each.');
+}
 function clearFeatureView(){vaultSession=null;vaultSelected=null;if($('vaultDialog').open)$('vaultDialog').close();isAdmin=false;offlineEnabled=false;queueRows=[];reportDraft=null;show('queueBar',false);show('adminSection',false);$('queueList').replaceChildren();$('adminReports').replaceChildren();text('accountId','');$('emailResetCode').value='';$('emailNewPassword').value='';$('verifyCode').value=''}
 async function loadFeatures(){
  const epoch=authEpoch,current=me?.account_id;
@@ -13,22 +17,23 @@ async function loadFeatures(){
 }
 function refreshFeatureSettings(){
  if(!me)return;
- text('emailStatus',me.email_verified?'Verified':features.emailReady?'Not verified':'Email service not configured');
+ text('emailStatus',me.email_verified?'Verified':features.emailReady?'Not verified':'Verification unavailable');
  $('verifyEmail').disabled=!!me.email_verified||!features.emailReady;text('verifyEmail',me.email_verified?'Verified':'Verify');
  text('accountId',me.account_id||'Unavailable');show('adminSection',isAdmin);
  text('toggleOffline',offlineEnabled?'Disable':'Enable');
  $('toggleOffline').disabled=!me.account_id||!('indexedDB' in window)||!crypto.subtle;
  updatePushStatus();refreshVaultSettings();
 }
+$('emailRecoveryDialog').addEventListener('close',()=>{$('emailNewPassword').value='';resetPasswordAssist('email')});
 function safeAuthDialog(){if($('emailRecoveryDialog').open)$('emailRecoveryDialog').close()}
 $('emailRecoveryOpen').onclick=()=>{
- $('resetHandle').value=$('handle').value;$('resetEmail').value=$('accountEmail').value;$('emailResetCode').value='';$('emailNewPassword').value='';show('emailResetConfirm',false);text('emailResetStatus','');$('emailRecoveryDialog').showModal();
+ show('emailResetRequest',features.emailReady);$('resetEmail').value=$('accountEmail').value;$('emailResetCode').value='';$('emailNewPassword').value='';resetPasswordAssist('email');show('emailResetConfirm',false);text('emailResetStatus',features.emailReady?'':'Email delivery is unavailable. Use your saved recovery code.');$('emailRecoveryDialog').showModal();
 };
 $('emailResetRequest').onsubmit=async e=>{e.preventDefault();const btn=$('requestResetCode');btn.disabled=true;text('emailResetStatus','');
- try{const v=await api('email/reset-request',{handle:$('resetHandle').value,email:$('resetEmail').value});text('emailResetStatus',v.message);show('emailResetConfirm',true)}catch(e){text('emailResetStatus',e.message)}finally{btn.disabled=false}
+ try{const v=await api('email/reset-request',{email:$('resetEmail').value});text('emailResetStatus',v.message);show('emailResetConfirm',true)}catch(e){text('emailResetStatus',e.message)}finally{btn.disabled=false}
 };
 $('emailResetConfirm').onsubmit=async e=>{e.preventDefault();const btn=$('confirmResetCode');btn.disabled=true;
- try{const v=await api('email/reset-confirm',{handle:$('resetHandle').value,email:$('resetEmail').value,code:$('emailResetCode').value,password:$('emailNewPassword').value});$('emailResetCode').value='';$('emailNewPassword').value='';safeAuthDialog();enterApp(v.profile);recovery(v.recoveryCode);toast('Password reset.')}catch(e){text('emailResetStatus',e.message)}finally{btn.disabled=false}
+ try{const v=await api('email/reset-confirm',{email:$('resetEmail').value,code:$('emailResetCode').value,password:$('emailNewPassword').value});$('emailResetCode').value='';$('emailNewPassword').value='';safeAuthDialog();enterApp(v.profile);recovery(v.recoveryCode);toast('Password reset.')}catch(e){text('emailResetStatus',e.message)}finally{btn.disabled=false}
 };
 $('verifyEmail').onclick=()=>{if(!me||!features.emailReady)return;$('verifyCode').value='';text('verifyTarget','Send a verification code to '+me.email+'.');text('verifyStatus','');$('verifyDialog').showModal()};
 $('sendVerifyCode').onclick=async()=>{const btn=$('sendVerifyCode');btn.disabled=true;try{const v=await api('email/verify-request',{});text('verifyStatus',v.message)}catch(e){text('verifyStatus',e.message)}finally{btn.disabled=false}};
@@ -58,26 +63,95 @@ async function loadAdmin(view=adminView){
 $('adminOpen').onclick=()=>{if(isAdmin){$('adminDialog').showModal();loadAdmin('open')}};
 $('adminOpenTab').onclick=()=>loadAdmin('open');$('adminResolvedTab').onclick=()=>loadAdmin('resolved');$('reloadReports').onclick=()=>loadAdmin();
 
-// Browser push uses a VAPID public key. Notifications contain no sender names or message bodies.
+// The same mute rules apply to foreground alerts on the web and in Android.
+let lastInboxIds=null,pushCheck=0;
+const baseTitle=document.title;
+function resetAlerts(){
+ lastInboxIds=null;
+ document.querySelector('.newMessage')?.remove();
+ document.title=baseTitle;
+ navigator.clearAppBadge?.().catch(()=>{});
+}
+function refreshAlerts(){
+ const next=new Map(chats.map(c=>[c.handle,c.latest||0]));
+ const allowed=c=>c.unread&&!c.outgoing&&!c.muted&&wantsAlert(me.preferences,c.group,me.handle,c.body);
+ const count=chats.filter(allowed).reduce((n,c)=>n+c.unread,0);
+ const title=(count?'('+count+') ':'')+baseTitle;
+ if(title!==document.title){
+   document.title=title;
+   if(count)navigator.setAppBadge?.(count).catch(()=>{});else navigator.clearAppBadge?.().catch(()=>{});
+ }
+ const old=lastInboxIds;lastInboxIds=next;
+ const previous=document.querySelector('.newMessage');
+ if(previous&&!chats.some(c=>c.handle===previous.dataset.peer&&allowed(c)&&c.handle!==selected?.handle))previous.remove();
+ if(!old||document.hidden||document.querySelector('dialog[open]')||voiceSession||editing||callSession)return;
+ const c=chats.find(c=>allowed(c)&&c.handle!==selected?.handle&&c.latest>(old.get(c.handle)||0));
+ if(!c)return;
+ const epoch=authEpoch;
+ const banner=btn('',()=>{
+   banner.remove();
+   const chat=chats.find(p=>p.handle===c.handle);
+   if(epoch===authEpoch&&chat&&!document.querySelector('dialog[open]'))return openThread(chat);
+ },'newMessage');
+ banner.dataset.peer=c.handle;
+ const name=el('strong','',display(c));
+ const detail=c.unread>1?c.unread+' unread messages':({voice:'New voice note',file:'New attachment',code:'New code snippet'})[c.kind]||'New message';
+ const label=el('span');label.append(name,el('small','',detail));
+ const icon=iconNode('chat');
+ banner.append(icon,label,el('span','','›'));
+ banner.setAttribute('aria-live','polite');
+ previous?.remove();document.body.append(banner);
+ setTimeout(()=>banner.remove(),5000);
+}
 function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&!!features.pushPublicKey}
 async function updatePushStatus(){
- const epoch=authEpoch,button=$('togglePush');button.disabled=!pushSupported();
- if(!pushSupported()){text('pushStatus',features.pushPublicKey?'Not supported in this browser':'Server not configured');text('togglePush','Enable');return}
- try{const reg=await navigator.serviceWorker.getRegistration(),sub=reg&&await reg.pushManager.getSubscription();if(epoch!==authEpoch)return;text('togglePush',sub?'Disable':'Enable');text('pushStatus',sub?'Enabled on this browser':Notification.permission==='denied'?'Blocked in browser settings':'Disabled');button.disabled=!sub&&Notification.permission==='denied'}catch{if(epoch===authEpoch)text('pushStatus','Unavailable in this browser')}
+ if(window.devchatAndroid)return window.devchatAndroid.alertStatus();
+ const epoch=authEpoch,check=++pushCheck,button=$('togglePush');
+ show('testPush',false);button.disabled=true;text('togglePush','Enable');
+ if(!pushSupported()){text('pushStatus',features.pushPublicKey?'Unavailable in this browser':'Unavailable');return}
+ try{
+   const reg=await navigator.serviceWorker.getRegistration();
+   const sub=await reg?.pushManager?.getSubscription();
+   const enabled=sub&&Notification.permission==='granted'&&(await api('push/status',{endpoint:sub.endpoint})).active;
+   if(check!==pushCheck||epoch!==authEpoch)return;
+   text('togglePush',enabled?'Disable':'Enable');
+   text('pushStatus',enabled?'Enabled on this device':Notification.permission==='denied'?'Blocked in browser settings':'Off on this device');
+   button.disabled=!reg||(!enabled&&Notification.permission==='denied');
+   show('testPush',!!enabled);
+ }catch{if(check===pushCheck&&epoch===authEpoch)text('pushStatus','Could not check notifications.')}
 }
 function publicKeyBytes(s){const raw=atob(s.replace(/-/g,'+').replace(/_/g,'/')+'='.repeat((4-s.length%4)%4));return Uint8Array.from(raw,c=>c.charCodeAt(0))}
 async function disablePush(){
- if(!('serviceWorker' in navigator))return;const reg=await navigator.serviceWorker.getRegistration(),sub=reg&&await reg.pushManager?.getSubscription();if(!sub)return;
+ if(androidBuild||!('serviceWorker' in navigator))return;
+ const reg=await navigator.serviceWorker.getRegistration(),sub=await reg?.pushManager?.getSubscription();
+ if(!sub)return;
  try{await api('push/unsubscribe',{endpoint:sub.endpoint})}finally{await sub.unsubscribe()}
 }
 $('togglePush').onclick=async()=>{
- const btn=$('togglePush');btn.disabled=true;try{
-   const registration=await navigator.serviceWorker.ready,existing=await registration.pushManager.getSubscription();
-   if(existing){await disablePush();toast('Notifications disabled.')}
-   else{if(await Notification.requestPermission()!=='granted')throw Error('Notification permission was not granted.');const sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKeyBytes(features.pushPublicKey)});try{await api('push/subscribe',{endpoint:sub.endpoint})}catch(e){await sub.unsubscribe();throw e}toast('Notifications enabled.')}
- }catch(e){toast(e.message)}finally{await updatePushStatus()}
+ const btn=$('togglePush'),epoch=authEpoch;
+ ++pushCheck;btn.disabled=true;
+ try{
+   if(btn.textContent==='Disable'){await disablePush();return}
+   if(await Notification.requestPermission()!=='granted')throw Error('Allow notifications in your browser settings.');
+   const registration=await navigator.serviceWorker.getRegistration();
+   if(!registration?.active)throw Error('Refresh the page and try again.');
+   const existing=await registration.pushManager.getSubscription();
+   if(epoch!==authEpoch)return;
+   // Replace a browser subscription whose server session was revoked.
+   if(existing)await existing.unsubscribe();
+   const sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:publicKeyBytes(features.pushPublicKey)});
+   try{
+     if(epoch!==authEpoch){await sub.unsubscribe();return}
+     await api('push/subscribe',{endpoint:sub.endpoint});
+   }catch(e){await sub.unsubscribe();throw e}
+ }catch(e){feedback(e.message)}finally{if(epoch===authEpoch)await updatePushStatus()}
 };
-
+$('testPush').onclick=async()=>{
+ try{
+   const reg=await navigator.serviceWorker.ready;
+   await reg.showNotification('DevChat',{body:'Test notification on this device.',tag:'devchat-test',icon:'/icon-192.png'});
+ }catch{feedback('Check notification permissions for DevChat.')}
+};
 // Opt-in, per-account encrypted local outbox. It stores only pending text/code;
 // the non-extractable browser key is not a substitute for end-to-end chat encryption.
 function openQueueDb(){
@@ -107,7 +181,7 @@ async function enqueueMessage(message){
 async function enqueueFor(account,message){
  const db=await openQueueDb(),rows=await idbRequest(db.transaction('queue').objectStore('queue').index('account').getAll(account));
  if(rows.length>=100&&!rows.some(r=>r.client_id===message.client_id))throw Error('Offline queue is full.');
- const key=await queueKey(db,account),iv=crypto.getRandomValues(new Uint8Array(12)),clear=new TextEncoder().encode(JSON.stringify({peer:message.peer,body:message.body,kind:message.kind}));
+ const key=await queueKey(db,account),iv=crypto.getRandomValues(new Uint8Array(12)),clear=new TextEncoder().encode(JSON.stringify({peer:message.peer,body:message.body,kind:message.kind,info:message.info,reply:message.reply,start:message.start,end:message.end}));
  const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(account+':'+message.client_id)},key,clear);
  await idbWrite(db,'queue',s=>s.put({account,client_id:message.client_id,created_at:Date.now(),iv,cipher,failed:null}));
  if(me?.account_id===account)await loadQueue();
@@ -115,7 +189,7 @@ async function enqueueFor(account,message){
 async function removeQueued(account,id){
  const db=await openQueueDb(),row=await idbRequest(db.transaction('queue').objectStore('queue').get(id));if(row?.account===account)await idbWrite(db,'queue',s=>s.delete(id))
 }
-async function clearQueue(account){
+async function clearQueue(account){await removeAudioDraft(account);
  const db=await openQueueDb(),rows=await idbRequest(db.transaction('queue').objectStore('queue').index('account').getAll(account));
  await idbWrite(db,'queue',s=>{for(const r of rows)s.delete(r.client_id)});await idbWrite(db,'keys',s=>s.delete(account));
 }
@@ -134,13 +208,13 @@ async function loadQueue(){
 }
 async function flushQueue(manual=false){
  if(!me?.account_id||queueBusy||!navigator.onLine||!('indexedDB' in window)||!queueRows.length&&!manual)return;
- const account=me.account_id,epoch=authEpoch;queueBusy=true;
+ const account=me.account_id,epoch=authEpoch;queueBusy=true;text('connection','Synchronizing…');
  try{const rows=await readLocalQueue(account);for(const r of rows){
    if(epoch!==authEpoch||me?.account_id!==account)break;if(r.failed&&!manual||r.peer==='Unavailable')continue;
-   try{await api('send',{peer:r.peer,body:r.body,kind:r.kind,client_id:r.client_id});await removeQueued(account,r.client_id)}
+   try{await api('send',{peer:r.peer,body:r.body,kind:r.kind,info:r.info,reply:r.reply,start:r.start,end:r.end,client_id:r.client_id});await removeQueued(account,r.client_id)}
    catch(e){if(e.status===400||e.status===403||e.status===404||e.status===409)await markFailed(account,r.client_id,e.message);else break}
  }if(epoch===authEpoch){await loadQueue();if(manual)text('queueStatus',queueRows.length?'Some messages need another attempt or review.':'All queued messages synced.');refreshChats();refreshThread(true)}}
- catch(e){if(manual)text('queueStatus','Offline storage is unavailable.')}finally{queueBusy=false}
+ catch(e){if(manual)text('queueStatus','Offline storage is unavailable.')}finally{queueBusy=false;if(epoch===authEpoch)connection(navigator.onLine&&presenceReachable)}
 }
 function queueDialog(){text('queueStatus','');$('queueDialog').showModal();loadQueue()}
 $('queueOpen').onclick=$('settingsQueue').onclick=queueDialog;$('retryQueue').onclick=async()=>{if(!navigator.onLine){text('queueStatus','Reconnect to sync pending messages.');return}text('queueStatus','Syncing…');await flushQueue(true)};
@@ -149,7 +223,7 @@ $('toggleOffline').onclick=async()=>{
  try{if(offlineEnabled){await loadQueue();if(queueRows.length&&!confirm('Disable offline queue and discard unsent local messages?'))return;await clearQueue(account);localStorage.removeItem('devchat-offline:'+account);offlineEnabled=false;await loadQueue()}
  else{await queueKey(await openQueueDb(),account);localStorage.setItem('devchat-offline:'+account,'yes');offlineEnabled=true;toast('Offline text and code queue enabled on this device.')}refreshFeatureSettings()}catch{toast('Offline storage is not available on this device.')}
 };
-async function beforeSignOut(){
+async function beforeSignOut(){await writing;
  const account=me?.account_id;if(account&&'indexedDB' in window){
    try{const rows=await readLocalQueue(account);if(rows.length&&!confirm('Signing out will discard '+rows.length+' unsent local message(s). Continue?'))throw Error('Sign-out cancelled.');await clearQueue(account);await removeVault(account);localStorage.removeItem('devchat-offline:'+account)}catch(e){throw Error(e.message==='Sign-out cancelled.'?e.message:'Unable to clear offline data. Retry or clear this site’s storage before sharing this device.')}
  }
@@ -207,7 +281,7 @@ async function startCall(mode){
  }catch(e){if(callSession===s){toast(e.name==='NotAllowedError'?'Microphone or camera permission was denied.':e.message);await finishCall(true)}}
 }
 async function pollIncoming(){
- if(!me||callSession||incomingBusy||document.visibilityState!=='visible'||voiceSession||!navigator.onLine)return;
+ if(!features.callsReady||!me||callSession||incomingBusy||document.visibilityState!=='visible'||voiceSession||!navigator.onLine)return;
  const epoch=authEpoch;incomingBusy=true;try{const v=await api('calls/incoming');if(v.call&&epoch===authEpoch&&!callSession){const call=v.call;callSession={id:call.id,peer:call.peer,mode:call.mode,state:'Incoming '+call.mode+' call',incoming:true,offer:call.offer,pc:null,localCandidates:[],remoteCandidates:[],after:0,ended:false};setCallDisplay(callSession)}}catch{}finally{incomingBusy=false}
 }
 $('acceptCall').onclick=async()=>{
@@ -244,12 +318,12 @@ async function refreshVaultSettings(){
 }
 async function removeVault(account){if(vaultSession?.account===account){vaultSession=null;vaultSelected=null}await vaultWrite;const db=await openQueueDb();await idbWrite(db,'vaults',s=>s.delete(account));checkVaultAvailability()}
 function vaultPeer(p){return {handle:p.handle,name:display(p),group:!!p.group}}
-function vaultMessages(rows){return rows.slice(-40).map(m=>({id:m.id,kind:m.kind,body:m.kind==='text'||m.kind==='code'?m.body:m.kind==='file'?'File — connect to download':'Voice message — connect to play',outgoing:!!m.outgoing,sender_name:m.sender_name,created_at:m.created_at}))}
+function vaultMessages(rows){return rows.slice(-40).map(m=>({id:m.id,kind:m.kind,body:m.kind==='file'?'File — connect to download':m.kind==='voice'?'Voice message — connect to play':m.body,outgoing:!!m.outgoing,sender_name:m.sender_name,created_at:m.created_at}))}
 function cacheVault(includeThread=false){
  const s=vaultSession;if(!s||!me||s.account!==me.account_id)return;
  const snap=s.snapshot;snap.name=me.name;snap.handle=me.handle;
  const list=chats.length?chats.slice(0,20).map(vaultPeer):snap.chats.slice(0,20);
- if(includeThread&&selected){const peer=vaultPeer(selected);if(!list.some(p=>p.handle===peer.handle)){list.unshift(peer);list.splice(20)}Object.defineProperty(snap.threads,selected.handle,{value:vaultMessages(threadRows),enumerable:true,writable:true,configurable:true})}
+ if(includeThread&&selected){const peer=vaultPeer(selected);if(!list.some(p=>p.handle===peer.handle)){list.unshift(peer);list.splice(20)}Object.defineProperty(snap.threads,selected.handle,{value:vaultMessages(threadRows.filter(m=>!isMarked(m,'hidden')&&m.id>prefs(selected.handle).cleared)),enumerable:true,writable:true,configurable:true})}
  snap.chats=list;const allowed=new Set(list.map(c=>c.handle));for(const id of Object.keys(snap.threads))if(!allowed.has(id))delete snap.threads[id];
  const signature=JSON.stringify(snap);if(s.signature===signature)return;s.signature=signature;const snapshot=structuredClone(snap);
  vaultWrite=vaultWrite.catch(()=>{}).then(async()=>{if(vaultSession!==s)return;const encrypted=await sealVault(s.key,s.account,snapshot);if(vaultSession!==s)return;await idbWrite(await openQueueDb(),'vaults',store=>store.put({account:s.account,handle:snap.handle,salt:s.salt,...encrypted,updated:Date.now()}));s.updated=Date.now()}).catch(()=>{if(vaultSession===s){s.signature=null;text('vaultStatus','Unable to update local history.')}})
@@ -302,4 +376,7 @@ $('vaultCompose').onsubmit=async e=>{e.preventDefault();const s=vaultSession,bod
 };
 $('vaultDialog').addEventListener('close',()=>{if(!me){vaultSession=null;vaultSelected=null;$('vaultChats').replaceChildren();$('vaultThread').replaceChildren();$('vaultMessage').value=''}});
 checkVaultAvailability();
-init();
+
+if(!androidBuild&&'serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',event=>{
+ if(event.data?.type==='check-inbox'&&me){refreshChats();pollIncoming()}
+});

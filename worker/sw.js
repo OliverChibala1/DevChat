@@ -1,5 +1,5 @@
 // Never cache authenticated API requests, audio recordings, or profile photos.
-const CACHE='devchat-shell-v6';
+const CACHE='devchat-shell-v11';
 const files=['/','/app.js','/style.css','/icon-192.png','/icon-512.png','/manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(files)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('devchat-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
@@ -9,5 +9,5 @@ self.addEventListener('fetch',e=>{
 });
 
 // Generic notification only: no private content is sent to the push provider.
-self.addEventListener('push',event=>{event.waitUntil(self.registration.showNotification('DevChat',{body:'You have a new activity in DevChat.',icon:'/icon-192.png',badge:'/icon-192.png',tag:'devchat-update',renotify:true,data:{url:'/'}}))});
-self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil((async()=>{for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})){if(new URL(client.url).origin===self.location.origin){await client.focus();return}}await self.clients.openWindow('/')})())});
+self.addEventListener('push',event=>{event.waitUntil(self.registration.showNotification('DevChat',{body:'New activity. Tap to open DevChat.',icon:'/icon-192.png',badge:'/icon-192.png',tag:'devchat-update',renotify:true,data:{url:'/'}}))});
+self.addEventListener('notificationclick',event=>{event.notification.close();event.waitUntil((async()=>{for(const client of await self.clients.matchAll({type:'window',includeUncontrolled:true})){if(new URL(client.url).origin===self.location.origin){await client.focus();client.postMessage({type:'check-inbox'});return}}await self.clients.openWindow('/')})())});
