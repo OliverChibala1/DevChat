@@ -6,8 +6,14 @@
     "build": "bash scripts/build.sh",
     "validate": "node scripts/validate-artifact.mjs",
     "dev": "bash scripts/build.sh && node scripts/dev.mjs",
-    "test": "bash scripts/build.sh && node scripts/test.mjs && node scripts/test-vault.mjs && node scripts/test-shell.mjs && node scripts/test-theme.mjs",
-    "smoke": "node scripts/smoke.mjs"
+    "test": "bash scripts/build.sh && node scripts/test.mjs && node scripts/test-notifications.mjs && node scripts/test-vault.mjs && node scripts/test-shell.mjs && node scripts/test-theme.mjs && node scripts/test-free-media.mjs && node scripts/test-dashboard.mjs && node scripts/test-workspace.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "dev:local": "npm run dev",
+    "preview": "npm run dev",
+    "test:e2e": "npm run build && node scripts/e2e.mjs"
   },
-  "version": "2.1.0-rc.1"
+  "version": "3.3.1",
+  "devDependencies": {
+    "puppeteer-core": "^25.19.0"
+  }
 }

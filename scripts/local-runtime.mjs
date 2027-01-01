@@ -1,8 +1,17 @@
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync,readdirSync} from 'node:fs';
-export function localRuntime(){
- const sqlite=new DatabaseSync(':memory:');
- for(const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort())sqlite.exec(readFileSync('drizzle/'+file,'utf8').replaceAll('--> statement-breakpoint',''));
+export function localRuntime(filePath=':memory:'){
+ const sqlite=new DatabaseSync(filePath);
+ sqlite.exec('CREATE TABLE IF NOT EXISTS local_migrations (name TEXT PRIMARY KEY)');
+ for(const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort()){
+   if(sqlite.prepare('SELECT 1 FROM local_migrations WHERE name=?').get(file))continue;
+   sqlite.exec('BEGIN');
+   try{
+     sqlite.exec(readFileSync('drizzle/'+file,'utf8').replaceAll('--> statement-breakpoint',''));
+     sqlite.prepare('INSERT INTO local_migrations VALUES(?)').run(file);
+     sqlite.exec('COMMIT');
+   }catch(err){sqlite.exec('ROLLBACK');throw err}
+ }
  const DB={prepare(sql){const s=sqlite.prepare(sql);return {bind(...args){return {async first(){return s.get(...args)||null},async all(){return {results:s.all(...args)}},async run(){return s.run(...args)},exec(){return s.run(...args)}}}}},async batch(statements){sqlite.exec('BEGIN');try{const out=statements.map(x=>x.exec());sqlite.exec('COMMIT');return out}catch(e){sqlite.exec('ROLLBACK');throw e}}};
  const objects=new Map();
  const VOICE={
