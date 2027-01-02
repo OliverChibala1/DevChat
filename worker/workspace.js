@@ -270,23 +270,51 @@ async function projectListings(){
  }
  q.oninput=()=>{clearTimeout(timer);timer=setTimeout(find,360)};find();
 }
+function myProfileLink(){return location.origin+'/?profile='+encodeURIComponent(me.handle)}
+// Parse profile links locally so the search API receives only the username.
+function developerQuery(value){
+ const term=value.trim();
+ if(!/^[a-z][a-z\d+.-]*:|^\/\//i.test(term))return term;
+ let url;
+ try{url=new URL(term)}catch{}
+ if(url&&[location.origin,'https://devchat-oliver.vercel.app','https://devchat.oliverchibala.workers.dev'].includes(url.origin)
+    &&url.pathname==='/'&&!url.username&&!url.password&&!url.hash&&[...url.searchParams].length===1){
+   const handle=url.searchParams.get('profile');
+   if(handle&&/^[a-z0-9_]{3,24}$/i.test(handle))return '@'+handle;
+ }
+ throw Error('Paste a DevChat profile link from Profile → Copy link, or enter a username.');
+}
 function discoverPage(){
  const box=sectionPage('Discover',btn('Projects',()=>projectListings()),btn('Connections',()=>search(true)));
- const q=field(box,'Find developers','query','search');q.placeholder='Name, language, skill or @username';
+ const q=field(box,'Find developers','query','search');q.placeholder='Username, profile link, name or skill';
+ q.autocapitalize='none';q.spellcheck=false;
+ const mine='@'+(me.details?.username||me.handle);
+ const shortcuts=actions(btn('Copy my profile link',()=>copy(myProfileLink(),'Profile link copied. Send it to your friend.')),
+   btn('Copy my username',()=>copy(mine,'Username copied.'),'textBtn'));
+ box.append(shortcuts);
  const categories=['Frontend','Backend','Full-stack','Mobile','UI/UX','Data science','Cybersecurity','Machine learning','Student','Open source','Available'];
  const chips=actions(...categories.map(k=>btn(k,()=>{q.value=k;search(false)},'chip')));chips.classList.add('scrollChips');
  const list=el('div','tiles');box.append(chips,list);
  let ticket=0,timer;
  async function search(contacts=false,after=''){
-   const seq=++ticket,term=q.value.trim();
+   clearTimeout(timer);
+   const seq=++ticket;
    if(!after)list.replaceChildren(el('div','skeleton'));
    try{
-     const v=await api('discover?'+new URLSearchParams({q:term,after,...contacts?{connections:'1'}:{}}));
-     if(!contacts&&!after&&/^@?[a-zA-Z0-9_]{3,24}$/.test(term)&&!v.results.some(p=>p.handle===term.replace(/^@/,''))){
-       const exact=await api('search?q='+encodeURIComponent(term));
-       if(exact.results[0]&&exact.results[0].handle!==me.handle&&!v.results.some(p=>p.handle===exact.results[0].handle))v.results.unshift({...exact.results[0],exact:true});
-     }
+     const term=contacts?'':developerQuery(q.value);
+     const exactOnly=!contacts&&term!==q.value.trim(); // A profile link identifies one person.
+     const v=exactOnly?{results:[]}:await api('discover?'+new URLSearchParams({q:term,after,...contacts?{connections:'1'}:{}}));
      if(ticket!==seq||!box.isConnected)return;
+     if(!contacts&&!after&&/^@?[a-zA-Z0-9_]{3,24}$/.test(term)&&!v.results.some(p=>p.handle===term.toLowerCase().replace(/^@/,''))){
+       const exact=await api('search?q='+encodeURIComponent(term));
+       if(ticket!==seq||!box.isConnected)return;
+       const person=exact.results[0];
+       if(person?.handle===me.handle&&term.startsWith('@')){
+         list.replaceChildren(el('p','small','That’s your profile. Send your link to a friend so they can message you.'));
+         return;
+       }
+       if(person&&person.handle!==me.handle&&!v.results.some(p=>p.handle===person.handle))v.results.unshift({...person,exact:true});
+     }
      if(!after)list.replaceChildren();
      for(const p of v.results){
        const c=profileCard(p),button=(label,action)=>btn(label,async()=>{await api('connections',{action,handle:p.handle});search(contacts)});
@@ -296,7 +324,7 @@ function discoverPage(){
        bar.append(btn(prefs(p.handle).favorite?'★ Favorite':'☆ Favorite',()=>{const f=prefs(p.handle);f.favorite=!f.favorite;saveOptions();search(contacts)},'textBtn'));
        c.append(bar);list.append(c);
      }
-     if(!v.results.length&&!after)list.append(el('p','small',contacts?'No connections or requests yet.':'No matches. Try an exact @username or enable your listing in Edit profile.'));
+     if(!v.results.length&&!after)list.append(el('p','small',contacts?'No connections or requests yet.':term?'No matches. Ask your friend for their exact username or profile link.':'Looking for a friend? Ask them to send you their link from Profile → Copy link. Paste it above and tap Message.'));
      if(v.more)list.append(btn('More developers',e=>{e.currentTarget.remove();search(contacts,v.results.at(-1).handle)}));
      if(!contacts&&!term&&!after&&chats.some(c=>!c.group&&c.handle!==me.handle)){
        const recent=el('div','tile');recent.append(el('strong','','Recent conversations'));
@@ -305,7 +333,9 @@ function discoverPage(){
      }
    }catch(e){if(ticket===seq)list.replaceChildren(el('p','error',e.message))}
  }
- q.oninput=()=>{clearTimeout(timer);timer=setTimeout(()=>search(),320)};search();
+ q.oninput=()=>{ticket++;clearTimeout(timer);list.replaceChildren();timer=setTimeout(()=>search(),320)};
+ q.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();clearTimeout(timer);search()}};
+ search();
 }
 function editProfileFields(){
  const privacy=$('privacyFields');privacy.replaceChildren();
@@ -331,7 +361,7 @@ function usernameDialog(){
  input.focus();
 }
 function profilePage(){
- const box=sectionPage('Profile',btn('Edit profile',settings,'primary')),c=profileCard(me,true),url=location.origin+'/?profile='+me.handle;
+ const box=sectionPage('Profile',btn('Edit profile',settings,'primary')),c=profileCard(me,true),url=myProfileLink();
  const photo=field(c,'Cover image','cover','file');photo.accept='image/*';
  photo.onchange=async()=>{if(photo.files[0])try{me.cover_version=await uploadPortrait(me.handle,photo.files[0]);profilePage()}catch(e){toast(e.message)}};
  if(me.cover_version)c.append(btn('Remove cover',async()=>{me.cover_version=await uploadPortrait(me.handle);profilePage()},'textBtn'));
@@ -659,7 +689,8 @@ async function phoneSettings(){
 // Public links are independent of the current account, chat and project invite.
 function inviteFriends(){
  const d=sheet('Invite friends');
- d.append(el('p','small','Anyone with a link can create their own DevChat account.'));
+ d.append(el('p','small','These links open DevChat. To start a chat with you, send your profile link instead.'));
+ d.append(btn('Copy my profile link',()=>copy(myProfileLink(),'Profile link copied.'),'primary'));
  const relay='https://devchat.oliverchibala.workers.dev';
  const links=[['Open DevChat in a browser',location.origin+'/'],['Download DevChat for Android',location.origin===relay?relay+'/download':'https://devchat-android.vercel.app/']];
  if(location.origin==='https://devchat-oliver.vercel.app')links.push(['If the links time out · Web and Android',relay+'/download']);

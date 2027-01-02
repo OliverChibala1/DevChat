@@ -26,6 +26,12 @@ for(const handle of [alice,bob,eve]){
  if(handle===alice)env.DEVCHAT_ADMIN_PROFILE_ID=result.profile.account_id;
  await call(handle,'profile',{...profile,directory:handle!==eve,details:{languages:'Python',availability:'Studying'}});
 }
+// Exact handles connect unlisted friends without publishing a searchable list.
+assert.equal((await call(alice,'discover?q=eve')).results.length,0);
+const unlisted=await call(alice,'search?q=%40eve');
+assert.deepEqual(unlisted.results.map(p=>p.handle),[eve]);
+assert.ok(!JSON.stringify(unlisted).includes('example.test'));
+assert.equal((await call(alice,'search?q=ev')).results.length,0);
 const alias=await call(alice,'username',{username:'@BuildTools'});
 assert.equal(alias.profile.handle,alice);assert.equal(alias.profile.details.username,'buildtools');
 await call(bob,'username',{username:'buildtools'},409);

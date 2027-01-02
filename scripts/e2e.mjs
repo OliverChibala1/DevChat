@@ -55,6 +55,34 @@ try{
  console.log('Dark tablet registration, sign-in, password visibility and recovery dialog OK');
  const a=await account('reviewer',390),b=await account('teammate',1280);
  console.log('Registration and cookie persistence OK');
+ // Neither developer has opted into the public directory. Use only the
+ // identity a friend can copy from Profile, then exchange a real reply.
+ const friend=await b.$eval('#myHandle',n=>n.textContent);
+ const profileLink=host+'/?profile='+friend;
+ await a.bringToFront();await click(a,'#newChat');
+ const query='#workspace input[name=query]';
+ await set(a,query,'https://example.org/?profile='+friend);
+ await visible(a,'#workspace .error');
+ await set(a,query,'@'+friend);
+ await visible(a,'#workspace article');
+ assert.equal(await a.$eval('#workspace article h2',n=>n.textContent),'teammate');
+ await set(a,query,'https://devchat-oliver.vercel.app/?profile='+friend);
+ await a.waitForFunction(()=>document.querySelector('#workspace input').value.startsWith('https:')&&document.querySelector('#workspace article h2')?.textContent==='teammate');
+ await button(a,'Message','#workspace');
+ await set(a,'#messageInput','Hello from mobile');await click(a,'#sendBtn');
+ await a.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Hello from mobile'));
+ await b.bringToFront();await b.evaluate(()=>refreshChats());
+ await b.waitForFunction(()=>[...document.querySelectorAll('.chatRow')].some(n=>n.textContent.includes('reviewer')));
+ await b.evaluate(()=>[...document.querySelectorAll('.chatRow')].find(n=>n.textContent.includes('reviewer')).click());
+ await b.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Hello from mobile'));
+ await set(b,'#messageInput','Hello from desktop');await click(b,'#sendBtn');
+ await b.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Hello from desktop'));
+ await a.bringToFront();await a.evaluate(()=>refreshThread());
+ await a.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Hello from desktop'));
+ await a.goto(profileLink);await button(a,'Message','.sheet');await visible(a,'#messageInput');
+ await a.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Hello from desktop'));
+ await click(a,'#back');await visible(a,'#navChats');
+ console.log('Two unlisted accounts, exact username, pasted link, direct profile link and two-way messages OK');
  await a.bringToFront();await click(a,'[data-chat-filter=archived]');
  await visible(a,'.emptyChats');
  if(process.env.CAPTURE)await a.screenshot({path:'/tmp/dc-archived.png'});

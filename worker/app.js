@@ -108,7 +108,7 @@ function renderChats(){
  if(q)state.append(btn('Clear search',()=>{$('filter').value='';renderChats()},'textBtn'));
  else if(chatFilter==='archived')state.append(el('p','small','Hold a conversation and choose Archive to move it here.'),btn('View all chats',()=>setChatFilter('all'),'textBtn'));
  list.append(state)}
- else if(!chats.length&&!q&&chatFilter==='all')list.append(el('p','sideEmpty','Start your first conversation.'),actions(btn('Discover',()=>navigate('Discover'),'chip'),btn('Create project',groupDialog,'chip'),btn('Invite',()=>copy(location.origin+'/','Invite copied.'),'chip')));
+ else if(!chats.length&&!q&&chatFilter==='all')list.append(el('p','sideEmpty','Start your first conversation.'),actions(btn('Discover',()=>navigate('Discover'),'chip'),btn('Create project',groupDialog,'chip'),btn('Invite',inviteFriends,'chip')));
 }
 function connection(ok){if(presenceReachable!==ok){presenceReachable=ok;chatListSignature='';if(me){renderChats();renderPeer()}}$('connection').classList.toggle('offline',!ok);$('connection').replaceChildren(el('i',''),document.createTextNode(ok?' Online':navigator.onLine?' Unable to connect':' Offline'))}
 let retryAfter=0,retryWait=0;
