@@ -1,6 +1,7 @@
 import {createClient} from '@libsql/client/web';
 import {serve} from '../server/handler.mjs';
 import {database} from '../server/database.mjs';
+import {privateStore} from '../server/private-store.mjs';
 import app from '../server/engine.mjs';
 
 let db;
@@ -22,6 +23,7 @@ export default {
      'DEVCHAT_EMAIL_FROM','RESEND_API_KEY','TWILIO_API_KEY_SID','TWILIO_API_KEY_SECRET','TWILIO_VERIFY_SERVICE_SID']){
      if(env[key])bindings[key]=env[key];
    }
+   if(env.BLOB_READ_WRITE_TOKEN)bindings.CHAT_BLOBS=privateStore(env.BLOB_READ_WRITE_TOKEN);
    return serve(app,bindings,request);
  }
 };

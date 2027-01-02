@@ -444,7 +444,7 @@ async function recordVoice(){
    const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true},video:false});
    s.stream=stream;if(voiceSession!==s){stopStream(s);return}
    const preferred=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus','audio/webm','audio/ogg'].find(t=>MediaRecorder.isTypeSupported(t));
-   const options={audioBitsPerSecond:features.mediaMode==='r2'?48000:MAX_RECORD_MS>120000?12000:dataSaver()?16000:24000};if(preferred)options.mimeType=preferred;
+   const options={audioBitsPerSecond:features.partBytes?(dataSaver()?16000:32000):features.mediaMode==='r2'?48000:MAX_RECORD_MS>120000?12000:dataSaver()?16000:24000};if(preferred)options.mimeType=preferred;
    let rec;try{rec=new MediaRecorder(stream,options)}catch{rec=new MediaRecorder(stream,preferred?{mimeType:preferred}:undefined)}
    s.recorder=rec;s.type=preferred||rec.mimeType;
    rec.ondataavailable=e=>{if(voiceSession===s&&e.data.size){s.chunks.push(e.data);s.bytes+=e.data.size;if(s.bytes>MAX_RECORD_BYTES-16384&&s.phase==='recording')stopRecording()}};

@@ -257,12 +257,11 @@ async function route(request,env,ctx){
    const lookup=()=>db.prepare('SELECT id,'+target+' AS target,kind,attachment_key FROM '+table+' WHERE sender=? AND client_id=?').bind(id,clientId).first();
    const existing=await lookup();if(existing)return existing.target===targetId&&existing.kind==='file'?json({ok:true,id:existing.id}):fail('Upload ID already used.',409);
    if(!await limit(db,'file-send:'+id,12,60000))return fail('Too many uploads. Try again in a minute.',429);
-   if(media.mediaMode==='d1'&&!await limit(db,'free-media:'+id,80,86400000))return fail('Free media daily upload allowance reached. Try again tomorrow.',429);
-   let bytes;try{bytes=await boundedBytes(request,media.maxFileBytes)}catch{return fail('Choose a file no larger than '+Math.floor(media.maxFileBytes/1024)+' KiB.',413)}
-   if(!bytes.length)return fail('Choose a non-empty file.');
-   const key=await media.key('attachment');
-   await media.put(key,bytes,{httpMetadata:{contentType:mime}});
-   try{await db.prepare('INSERT INTO '+table+'(sender,'+target+',body,kind,created_at,client_id,attachment_key,attachment_name,attachment_mime,attachment_size) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sender,client_id) DO NOTHING').bind(id,targetId,name,'file',Date.now(),clientId,key,name,mime,bytes.length).run()}catch(e){try{await media.delete(key)}catch{}throw e}
+   if(!env.VOICE&&!await limit(db,'free-media:'+id,80,86400000))return fail('Free media daily upload allowance reached. Try again tomorrow.',429);
+   const uploaded=await chatUpload(env,id,request,url,media,'attachment',mime,[clientId,peer,name]);
+   if(uploaded.response)return uploaded.response;
+   const {key,size}=uploaded;
+   await commitChatUpload(db,media,key,db.prepare('INSERT INTO '+table+'(sender,'+target+',body,kind,created_at,client_id,attachment_key,attachment_name,attachment_mime,attachment_size) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sender,client_id) DO NOTHING').bind(id,targetId,name,'file',Date.now(),clientId,key,name,mime,size));
    const saved=await lookup();if(saved?.attachment_key!==key)try{await media.delete(key)}catch{}
    if(!saved||saved.target!==targetId||saved.kind!=='file')return fail('Upload ID already used.',409);
    if(saved.attachment_key===key)await notifyConversation(env,ctx,group,p?.id,id);return json({ok:true,id:saved.id});
@@ -291,16 +290,13 @@ async function route(request,env,ctx){
    if(p&&(await isBlocked(db,id,p.id)||await suspended(db,p.id)))return fail('Messaging is unavailable for this conversation.',403);
    const rate=await db.prepare("SELECT COUNT(*) AS n,SUM(CASE WHEN kind='voice' THEN 1 ELSE 0 END) AS voice FROM "+table+" WHERE sender=? AND created_at>?").bind(id,Date.now()-60000).first();
    if(rate.n>=40||Number(rate.voice)>=8)return fail('You are sending messages too quickly. Please wait a minute.',429);
-   if(media.mediaMode==='d1'&&!await limit(db,'free-media:'+id,80,86400000))return fail('Free media daily upload allowance reached. Try again tomorrow.',429);
-   let bytes;try{bytes=await boundedBytes(request,media.maxAudioBytes)}catch(e){if(e.message==='audio_too_large')return fail('Voice note is too large. Maximum '+Math.floor(media.maxAudioBytes/1024)+' KiB.',413);throw e}
-   if(!validAudio(bytes,mime))return fail('That recording is empty or is not a supported audio file.');
+   if(!env.VOICE&&!await limit(db,'free-media:'+id,80,86400000))return fail('Free media daily upload allowance reached. Try again tomorrow.',429);
    const reply=Number(url.searchParams.get('reply')||0);
    const ref=reply?await reference(db,await roomFor(db,id,peer),{reply,start:Number(url.searchParams.get('start')||0),end:Number(url.searchParams.get('end')||0)}):{};
-   const key=await media.key('voice');
-   await media.put(key,bytes,{httpMetadata:{contentType:mime}});
-   try{
-     await db.prepare("INSERT INTO "+table+"(sender,"+target+",body,created_at,client_id,kind,audio_key,audio_mime,audio_duration_ms,audio_size,reply,info) VALUES(?,?,?,?,?,'voice',?,?,?,?,?,?) ON CONFLICT(sender,client_id) DO NOTHING").bind(id,targetId,'Voice message',Date.now(),clientId,key,mime,duration,bytes.byteLength,reply||null,JSON.stringify(ref)).run();
-   }catch(error){try{await media.delete(key)}catch{}throw error}
+   const uploaded=await chatUpload(env,id,request,url,media,'voice',mime,[clientId,peer,duration,reply,ref]);
+   if(uploaded.response)return uploaded.response;
+   const {key,size}=uploaded;
+   await commitChatUpload(db,media,key,db.prepare("INSERT INTO "+table+"(sender,"+target+",body,created_at,client_id,kind,audio_key,audio_mime,audio_duration_ms,audio_size,reply,info) VALUES(?,?,?,?,?,'voice',?,?,?,?,?,?) ON CONFLICT(sender,client_id) DO NOTHING").bind(id,targetId,'Voice message',Date.now(),clientId,key,mime,duration,size,reply||null,JSON.stringify(ref)));
    const stored=await lookup();
    if(stored?.audio_key!==key)try{await media.delete(key)}catch{}
    if(!stored||stored.target!==targetId||stored.kind!=='voice')return fail('This upload ID has already been used.',409);
@@ -328,4 +324,4 @@ async function route(request,env,ctx){
  }
  return fail('Not found',404);
 }
-export default {async fetch(request,env,ctx){try{return await route(request,env,ctx)}catch(e){if(e.message==='personal_media_full')return fail('Your media allowance is full. You can still send text and code.',507);if(e.message==='media_capacity_reached')return fail('Free media storage is full. Text messages still work. Contact the app administrator.',507);if(e.message==='media_size_exceeded')return fail('This media file exceeds the free storage limit (512 KB).',413);if(e.message==='bad_input')return fail('Invalid request.');if(e.message==='audio_too_large')return fail('Voice notes must be less than 6 MB.',413);if(e.message==='bad_audio')return fail('No audio recording was provided.');console.error('DevChat request failed',e.message);return fail('Something went wrong. Please try again.',500)}}};
+export default {async fetch(request,env,ctx){try{return await route(request,env,ctx)}catch(e){if(e.message==='blob_unavailable')return fail('File temporarily unavailable. Try again.',503);if(e.message==='personal_media_full')return fail('Your media allowance is full. You can still send text and code.',507);if(e.message==='media_capacity_reached')return fail('Free media storage is full. Text messages still work. Contact the app administrator.',507);if(e.message==='media_size_exceeded')return fail('This media file exceeds the free storage limit (512 KB).',413);if(e.message==='bad_input')return fail('Invalid request.');if(e.message==='audio_too_large')return fail('Voice notes must be less than 6 MB.',413);if(e.message==='bad_audio')return fail('No audio recording was provided.');console.error('DevChat request failed',e.message);return fail('Something went wrong. Please try again.',500)}}};

@@ -40,10 +40,19 @@ java -ea -cp "$classes" zm.devchat.app.DevChatRouteTest
 
 Keep your account recovery code in a safe place. Email and SMS delivery are disabled until the corresponding sender services are verified. The optional [Resend](https://vercel.com/marketplace/resend) integration needs a verified sending domain, `RESEND_API_KEY` and `DEVCHAT_EMAIL_FROM`. Optional phone verification needs a [Twilio Verify service](https://www.twilio.com/docs/verify/api/verification), `TWILIO_VERIFY_SERVICE_SID`, `TWILIO_API_KEY_SID` and `TWILIO_API_KEY_SECRET`. Review charges before connecting providers. Use Vercel's production secret settings and redeploy after changes. No phone number is required for sign-in.
 
-For notifications, open **Profile → Notifications & storage** on the device. Browser push depends on permission. Android's periodic checks can be delayed. The browser option in the APK opens the trusted web app where a separate browser sign-in and permission are required. WebRTC calls can still fail on networks requiring a relay.
+For notifications, open **Profile → Notifications** on the device. Browser push depends on permission. Android's periodic checks can be delayed. The browser option in the APK opens the trusted web app where a separate browser sign-in and permission are required. WebRTC calls can still fail on networks requiring a relay.
 
 ## Database migration and rollback
 
 The one-off import in `vercel-chat/migrate.mjs` refuses to write to a populated destination. It accepts only trusted owner-created database exports and defaults to an offline rehearsal. Compare trusted source snapshots using `node scripts/check-cutover.mjs BEFORE.sql AFTER.sql`. Resolve any changes before switching services. Do not reimport a pre-cutover backup into a live database.
 
 For a code rollback, promote a previously working release of the same Vercel project with the current Turso database. Use the Turso dashboard for current database backups. Original Cloudflare exports only cover activity before the move.
+
+
+## Private chat attachments in 3.4.1
+
+Production uses the private devchat-media Vercel Blob store through the server-only BLOB_READ_WRITE_TOKEN binding. The app accepts 5 MiB files, photos and voice notes, with a 12-minute voice limit. Large attachments use one or two private parts of up to 3 MiB each. The API verifies conversation membership before serving the bytes. Keep this binding active for older messages.
+
+The first large upload or storage check adds the chat_blob_usage metadata table if needed. Large-file reservations are capped at 80 MiB per account, 768 MiB shared and 1,200 parts. Interrupted transfers count toward usage until cleaned up on subsequent uploads. Existing small attachments and their quotas stay in Turso. Reverting to 3.4.0 would make new large attachments unavailable until a Blob-aware build returns.
+
+Run `node vercel-chat/test-private.mjs` after the normal build. It uses in-memory storage by default. Package the 3.4.1 installer with `node scripts/download-site.mjs --candidate` and check the signed APK against the installation guide before publishing. Monitor [Vercel Hobby Blob allowances](https://vercel.com/docs/vercel-blob/usage-and-pricing) for monthly delivery and operation limits.

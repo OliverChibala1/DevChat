@@ -25,6 +25,7 @@ jobs:
           web=$(node scripts/vercel-chat.mjs)
           node --check "$web/server/engine.mjs"
           node scripts/test-vercel.mjs "$web"
+          node vercel-chat/test-private.mjs
           node --check "$web/api/gateway.mjs"
           node --check "$web/public/app.js"
           node scripts/android-assets.mjs "$RUNNER_TEMP/android"

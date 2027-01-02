@@ -35,6 +35,6 @@ assert.doesNotMatch(html,/suggestAuthPassword|suggestEmailPassword|installAuth|r
 assert.match(html,/id="accountPassword"[^>]*minlength="6"/);
 assert.match(css,/\.ownerCredit\{font-size:11px/);
 assert.match(css,/\[data-theme="dark"\] \.dashboardStat/);
-assert.ok(sw.includes('devchat-shell-v12'),'new service worker cache');
+assert.ok(sw.includes('devchat-shell-v13'),'new service worker cache');
 assert.doesNotMatch(readFileSync('worker/dashboard-tools.js','utf8'),/fetch\(|localStorage|sessionStorage|indexedDB/);
 console.log('PASS: dashboard counts, filters, search, hidden/offline presence, owner credit, quick action wiring, simplified authentication controls.');

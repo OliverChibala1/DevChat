@@ -12,7 +12,7 @@ async function prepareFile(original){
  if(!peer||!original)return;
  let file=original;
  const quality=options.quality||'Balanced',economy=quality==='Data saver'||dataSaver();
- const target=Math.min(MAX_FILE_BYTES,economy?160*1024:quality==='High'?MAX_FILE_BYTES:420*1024);
+ const target=economy?Math.min(MAX_FILE_BYTES,160*1024):features.partBytes&&file.size<=MAX_FILE_BYTES?MAX_FILE_BYTES:Math.min(MAX_FILE_BYTES,quality==='High'?MAX_FILE_BYTES:420*1024);
  if(/^image\/(png|jpe?g|webp)$/.test(file.type)&&file.size>target){
    if(file.size>20*1024*1024)return toast('Choose a photo under 20 MB.');
    const src=URL.createObjectURL(file),image=new Image();
@@ -44,7 +44,18 @@ $('fileDialog').addEventListener('close',()=>{
  previewUrl='';document.querySelector('.sendPreview')?.remove();
 });
 const ongoingMedia=new Set();
-function transfer(url,file,progress){
+async function transfer(url,file,progress){
+ const part=features.partBytes,epoch=authEpoch;
+ if(!file||!part||file.size<=part)return transferPart(url,file,progress);
+ const suffix='&total='+file.size+'&part=';
+ const report=(start,count)=>n=>progress(n.endsWith('%')?Math.floor(100*(start+count*parseInt(n)/100)/file.size)+'%':n);
+ const first=await transferPart(url+suffix+'first',file.slice(0,part,file.type),report(0,part));
+ if(epoch!==authEpoch)throw Error('Session changed.');
+ if(first.ok&&first.id)return first;
+ if(!first.ticket)throw Error('Upload interrupted. Please retry.');
+ return transferPart(url+suffix+'last&ticket='+encodeURIComponent(first.ticket),file.slice(part,file.size,file.type),report(part,file.size-part));
+}
+function transferPart(url,file,progress){
  return new Promise((resolve,reject)=>{
    const xhr=new XMLHttpRequest();xhr.open(file?'POST':'GET',url);
    xhr.timeout=120000;xhr.responseType=file?'json':'blob';
@@ -89,7 +100,7 @@ function dataSettings(){
  }
  low.onchange=()=>{if(low.checked)auto.checked=false;save()};
  auto.onchange=quality.onchange=save;
- d.append(el('p','small','Low-data mode reduces background checks and photo size. Files and voice notes load on request.'));
+ d.append(el('p','small','Low-data mode reduces background checks and photo size. Files and voice notes load on request.'+(features.partBytes?' With low-data mode off, photos up to 5 MB keep their original quality.':'')));
  const summary=el('article','tile'),quota=el('p','small','Checking your media allowance…');
  d.append(summary,quota);
  summary.append(el('strong','','On this device'),el('span','small',queueRows.length+' pending messages'));
@@ -102,6 +113,11 @@ function dataSettings(){
  summary.append(el('span','small','Files saved to Downloads are managed by your device. Private media is not kept in the app cache.'));
  api('media-usage').then(v=>{
    if(!d.open||account!==me?.account_id)return;
+   if(v.large){
+     quota.textContent='Large files · '+sizeText(v.large.used)+' of '+sizeText(v.large.limit)+(v.large.nearCapacity?' · Shared storage nearly full.':v.large.used>=v.large.limit*.85?' · Your storage is nearly full.':'');
+     d.append(el('p','small','Small files · '+sizeText(v.used)+' of '+sizeText(v.limit)+(v.nearCapacity?' · Shared storage nearly full.':'')));
+     return;
+   }
    quota.textContent=v.managed?'Cloud media since 3.4 · '+sizeText(v.used)+' of '+sizeText(v.limit)+
      (v.nearCapacity?' · Shared storage nearly full.':v.used>=v.limit*.85?' · Your storage is nearly full.':''):'Cloud media usage is unavailable.';
  }).catch(()=>quota.textContent='Cloud usage unavailable. Reconnect or update the server.');

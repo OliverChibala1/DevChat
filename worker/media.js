@@ -18,10 +18,11 @@ async function mediaUsage(env,id){
  if(env.VOICE)return {managed:false};
  const caps=mediaCapacity(env),owner=await mediaOwner(id);
  const row=await env.DB.prepare('SELECT COALESCE(SUM(CASE WHEN object_key GLOB ? THEN size ELSE 0 END),0) AS used,COALESCE(SUM(size),0) AS total,COUNT(*) AS objects FROM free_media').bind('d1/*/'+owner+'/*').first();
- return {managed:true,used:row.used,limit:accountLimit(env),nearCapacity:row.total>=caps.maxBytes*.85||row.objects>=caps.maxObjects*.85};
+ return {managed:true,large:env.CHAT_BLOBS?await chatQuota(env.DB,id):undefined,used:row.used,limit:accountLimit(env),nearCapacity:row.total>=caps.maxBytes*.85||row.objects>=caps.maxObjects*.85};
 }
 function mediaCapacity(env){const cap=(v,d)=>Number.isSafeInteger(+v)&&+v>0?+v:d;return {maxBytes:cap(env.DEVCHAT_MEDIA_BYTES,FREE_MEDIA_CAPACITY),maxObjects:cap(env.DEVCHAT_MEDIA_OBJECTS,FREE_MEDIA_OBJECTS)}}
 function mediaLimits(env){
+ if(env.CHAT_BLOBS)return {mediaMode:'private',partBytes:CHAT_PART,maxAudioBytes:CHAT_MAX,maxFileBytes:CHAT_MAX,maxVoiceDurationMs:720000};
  const r2=!!env.VOICE;
  return {mediaMode:r2?'r2':'d1',maxAudioBytes:setting(env.DEVCHAT_VOICE_BYTES,r2?6*1024*1024:FREE_MEDIA_BYTES,r2?6*1024*1024:FREE_MEDIA_BYTES),
  maxFileBytes:setting(env.DEVCHAT_FILE_BYTES,r2?10*1024*1024:FREE_MEDIA_BYTES,r2?10*1024*1024:FREE_MEDIA_BYTES),
@@ -40,7 +41,7 @@ function devchatMedia(env,id){
  const db=env.DB,limits=mediaLimits(env),isD1=key=>typeof key==='string'&&key.startsWith('d1/');
  return {
    ...limits,
-   key:async kind=>(limits.mediaMode==='d1'?'d1/'+kind+'/'+await mediaOwner(id):kind)+'/'+crypto.randomUUID(),
+   key:async kind=>(!env.VOICE?'d1/'+kind+'/'+await mediaOwner(id):kind)+'/'+crypto.randomUUID(),
    async put(key,bytes,options){
      if(!isD1(key)){if(!env.VOICE)throw Error('media_not_available');return env.VOICE.put(key,bytes,options)}
      if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>FREE_MEDIA_BYTES)throw Error('media_size_exceeded');
@@ -51,11 +52,13 @@ function devchatMedia(env,id){
      if(!saved){const usage=await mediaUsage(env,id);throw Error(usage.used+bytes.length>usage.limit?'personal_media_full':'media_capacity_reached')}
    },
    async head(key){
+     if(chatKey(key))return readChatBlob(env,key,null,true);
      if(!isD1(key))return env.VOICE?env.VOICE.head(key):null;
      const meta=await db.prepare('SELECT size FROM free_media WHERE object_key=?').bind(key).first();
      return meta?{size:meta.size}:null;
    },
    async get(key,options){
+     if(chatKey(key))return readChatBlob(env,key,options?.range);
      if(!isD1(key))return env.VOICE?env.VOICE.get(key,options):null;
      const range=options?.range;
      if(!range){
@@ -74,6 +77,7 @@ function devchatMedia(env,id){
      if(body.length!==length)throw Error('media_corrupt');return {size:row.size,body};
    },
    async delete(key){
+     if(chatKey(key))return releaseUnsent(env,key);
      if(!isD1(key)){if(env.VOICE)return env.VOICE.delete(key);return}
      await db.prepare('DELETE FROM free_media WHERE object_key=?').bind(key).run();
    }

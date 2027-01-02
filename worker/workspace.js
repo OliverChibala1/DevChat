@@ -394,7 +394,7 @@ async function security(){
 }
 function about(){
  const d=sheet('About DevChat');
- d.append(el('strong','','DevChat 3.4'),el('p','small','Connect. Build. Collaborate.'),el('p','','Start in Discover. Search by skill or enter an exact username. Use the code button to share a snippet, then tap a line to review it.'),el('p','','Messages and media are stored on the service. Share only content you have permission to share. Use message options to report abuse.'),btn('Install DevChat',installApp),el('p','ownerCredit','Owner and developer · Oliver Chibala'));
+ d.append(el('strong','','DevChat 3.4.1'),el('p','small','Connect. Build. Collaborate.'),el('p','','Start in Discover. Search by skill or enter an exact username. Use the code button to share a snippet, then tap a line to review it.'),el('p','','Messages and media are stored on the service. Share only content you have permission to share. Use message options to report abuse.'),btn('Install DevChat',installApp),el('p','ownerCredit','Owner and developer · Oliver Chibala'));
 }
 function setupProject(){
  $('groupPhoto').value='';const box=$('memberPicker');box.replaceChildren();chosen.clear();$('groupViewer').checked=false;$('projectDescription').value='';$('advancedProject').open=false;$('projectListed').checked=false;

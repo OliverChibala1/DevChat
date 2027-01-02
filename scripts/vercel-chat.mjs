@@ -13,7 +13,7 @@ for(const [name,value] of Object.entries({
 }))writeFileSync(join(dest,'public',name),value);
 for(const file of iconFiles)copyFileSync('worker/icons/'+file,join(dest,'public',file));
 for(const file of ['api/gateway.mjs','vercel.json','package.json','package-lock.json'])copyFileSync('vercel-chat/'+file,join(dest,file));
-for(const f of ['database.mjs','handler.mjs'])copyFileSync('vercel-chat/'+f,join(dest,'server',f));
-const engine=['schema','auth','phone','release','media','collaboration','community','index'].map(f=>read(f+'.js')).join('\n');
+for(const f of ['database.mjs','handler.mjs','private-store.mjs'])copyFileSync('vercel-chat/'+f,join(dest,'server',f));
+const engine=['schema','auth','phone','release','large-media','media','collaboration','community','index'].map(f=>read(f+'.js')).join('\n');
 writeFileSync(join(dest,'server/engine.mjs'),engine);
 console.log(dest);

@@ -4,14 +4,14 @@
 
 Connect with fellow developers, exchange ideas, share code, solve problems and build incredible projects together.
 
-[**Open DevChat**](https://devchat-oliver.vercel.app/) · [**Download Android APK**](https://devchat-android.vercel.app/DevChat-3.3.1.apk) · [**Installation guide and QR code**](https://devchat-android.vercel.app/)
+[**Open DevChat**](https://devchat-oliver.vercel.app/) · [**Download Android APK**](https://devchat-android.vercel.app/DevChat-3.4.1.apk) · [**Installation guide and QR code**](https://devchat-android.vercel.app/)
 
 ## Get started
 
 | Platform | How to join |
 | --- | --- |
 | Web | Open [devchat-oliver.vercel.app](https://devchat-oliver.vercel.app/) in a browser. Choose **Create Account** or sign in with your email and password. |
-| Android 8+ | Install the [signed DevChat 3.3.1 APK](https://devchat-android.vercel.app/DevChat-3.3.1.apk) (11.7 MB). On a slow connection, use the [resumable download](https://devchat-android.vercel.app/). |
+| Android 8+ | Install the [signed DevChat 3.4.1 APK](https://devchat-android.vercel.app/DevChat-3.4.1.apk) (11.8 MB). On a slow connection, use the [resumable download](https://devchat-android.vercel.app/). |
 | Other phones and tablets | Open the web app and choose **Add to Home Screen** or **Install app** if your browser offers it. |
 
 The web app and APK share accounts and messages. If the Vercel links time out, try the [alternate web and Android page](https://devchat.oliverchibala.workers.dev/download). To invite someone, share the web link or open **Profile → Invite friends**.
@@ -22,8 +22,8 @@ Register with a name, email address and password. DevChat generates your unique 
 
 - **Review code together.** Share a snippet, select a line range, attach a voice note or task, then compare a revision with the original and accept a solution.
 - **Organize projects.** Create a private group, invite teammates, assign roles and track work on the project board.
-- **Stay in touch.** Send direct messages, voice notes, photos and files. Use one-to-one audio and video calls when both people are online. Some networks require a WebRTC relay.
-- **Manage your availability.** Choose a theme, control presence and directory visibility, and configure notifications under **Profile → Notifications & storage**.
+- **Stay in touch.** Send photos and files up to 5 MiB in direct and group chats. Voice notes stop at 12 minutes or 5 MiB. Turn off low-data mode to preserve the original quality of photos up to 5 MiB. Use one-to-one audio and video calls when both people are online. Some networks require a WebRTC relay.
+- **Manage your availability.** Choose a theme, control presence and directory visibility, and configure notifications under **Profile → Notifications**.
 
 Messages are stored on the server and do not have end-to-end encryption. The optional passphrase-protected history vault protects a local copy on your device. Read the [security notes](SECURITY.md) before sharing sensitive information.
 
