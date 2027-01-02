@@ -12,22 +12,38 @@ final class DevChatRoute {
     static final String PRIMARY = "https://devchat-oliver.vercel.app/";
     static final String RELAY = "https://devchat.oliverchibala.workers.dev/";
 
-    static String select(String previous, Predicate<String> reachable, int graceMs, int waitMs) {
+    // Start the fallback while the first route is still being checked. A signed-in
+    // session keeps its full preference window, even if the relay answers first.
+    static String select(String previous, Predicate<String> reachable, boolean signedIn) {
+        return select(previous, reachable, 600, signedIn ? 4500 : 1000, signedIn ? 5000 : 3500);
+    }
+
+    static String select(String previous, Predicate<String> reachable, int delayMs, int preferMs, int totalMs) {
         if (!PRIMARY.equals(previous) && !RELAY.equals(previous)) return previous;
         String other = PRIMARY.equals(previous) ? RELAY : PRIMARY;
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CompletionService<String> results = new ExecutorCompletionService<>(pool);
         try {
-            results.submit(() -> reachable.test(previous) ? previous : null);
-            Future<String> first = results.poll(graceMs, TimeUnit.MILLISECONDS);
+            long start = System.nanoTime();
+            long deadline = start + TimeUnit.MILLISECONDS.toNanos(totalMs);
+            Future<String> preferred = results.submit(() -> reachable.test(previous) ? previous : null);
+            Future<String> first = results.poll(delayMs, TimeUnit.MILLISECONDS);
             if (first != null && first.get() != null) return previous;
             results.submit(() -> reachable.test(other) ? other : null);
-            long end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(waitMs);
             for (int pending = first == null ? 2 : 1; pending > 0; pending--) {
-                Future<String> result = results.poll(end - System.nanoTime(), TimeUnit.NANOSECONDS);
+                Future<String> result = results.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
                 if (result == null) break;
                 String available = result.get();
-                if (available != null) return available;
+                if (available == null) continue;
+                if (result == preferred) return previous;
+                long until = Math.min(deadline, start + TimeUnit.MILLISECONDS.toNanos(preferMs));
+                try {
+                    if (preferred.get(Math.max(0, until - System.nanoTime()), TimeUnit.NANOSECONDS) != null)
+                        return previous;
+                } catch (TimeoutException ignored) {
+                    // Only switch after a successful probe of the other trusted address.
+                }
+                return other;
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();

@@ -204,7 +204,7 @@ public class MainActivity extends Activity {
         root.addView(progress,new FrameLayout.LayoutParams(-2,-2,android.view.Gravity.CENTER));
         boolean signedIn=DevChatApi.cookie(previous).contains("__Host-devchat=");
         routeCheck=new Thread(()->{
-            String selected=DevChatRoute.select(previous,DevChatRoute::reachable,signedIn?4500:2200,3900);
+            String selected=DevChatRoute.select(previous,DevChatRoute::reachable,signedIn);
             runOnUiThread(()->{
                 if(isFinishing() || isDestroyed())return;
                 if(selected.equals(previous)){
@@ -228,11 +228,14 @@ public class MainActivity extends Activity {
             });
         },"DevChat connection");
         routeCheck.start();
+        // Initialize WebView in parallel, without loading a page or attaching
+        // the native bridge until the trusted origin has been selected.
+        web = new WebView(this);
     }
     private void openShell(FrameLayout root,String originUrl,Bundle state) {
         site=Uri.parse(originUrl);
         root.removeAllViews();
-        web = new WebView(this);
+        if (web == null) web = new WebView(this);
         root.addView(web, new FrameLayout.LayoutParams(-1,-1));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true);
