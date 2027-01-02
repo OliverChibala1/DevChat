@@ -52,7 +52,7 @@ let codeMode=false,fileDraft=null,fileSending=false,chatFilter='all';const draft
 const show=(e,v)=>$(e).classList.toggle('hidden',!v);
 const text=(id,v)=>{$(id).textContent=v};
 function toast(message){text('toast',message);show('toast',true);clearTimeout(toastTimer);toastTimer=setTimeout(()=>show('toast',false),2600)}
-async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let v;try{v=await r.json()}catch{throw Error('Could not reach DevChat. Please try again.')}if(!r.ok){const e=new Error(v.error||'Request failed');e.status=r.status;throw e}return v}
+async function api(path,body,signal){const r=await fetch('/api/'+path,{signal,method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',headers:body===undefined?{}:{'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});let v;try{v=await r.json()}catch{throw Error('Could not reach DevChat. Please try again.')}if(!r.ok){const e=new Error(v.error||'Request failed');e.status=r.status;throw e}return v}
 function durationText(ms,elapsed=false){const value=Math.max(0,Number(ms)||0);const seconds=elapsed?Math.floor(value/1000):value>0?Math.max(1,Math.round(value/1000)):0;return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')}
 function iconNode(name){const n=el('span','icon');n.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+icons[name]+'</svg>';return n}
 function initials(name){return name.trim().split(/\s+/).slice(0,2).map(v=>v[0]?.toUpperCase()).join('')||'D'}
@@ -234,15 +234,39 @@ function authView(mode){
  show('signIn',legacyMigration&&recover);show('legacyLogin',false);text('authError','');
 }
 function showAuth(){for(const xhr of ongoingMedia)xhr.abort();resetAlerts();if(me)window.devchatAndroid?.logout();resetWorkspace();endLocalCall();clearFeatureView();if(voiceSession)clearVoice();authEpoch++;threadSeq++;me=null;selected=null;drafts.clear();retryIds.clear();fileDraft=null;codeMode=false;chats=[];threadRows=[];readLast=0;chatListSignature='';$('chatList').replaceChildren();$('messages').replaceChildren();$('messageInput').value='';$('editEmail').value='';$('app').classList.remove('inThread');show('thread',false);show('empty',true);for(const id of ['settingsDialog','findDialog','peerDialog','profileViewDialog','recoveryDialog','groupDialog','groupInfoDialog','fileDialog','installDialog','verifyDialog','reportDialog','adminDialog','queueDialog','emailRecoveryDialog','vaultDialog'])if($(id).open)$(id).close();show('loading',false);show('app',false);$('profileForm').reset();show('auth',true);authView('login')}
-function enterApp(p){authEpoch++;resetRetry();resetAlerts();me=p;startWorkspace();window.devchatAndroid?.session();$('filter').value='';setChatFilter('all');presenceReachable=navigator.onLine;presenceLastAttempt=0;chatListSignature='';show('loading',false);show('auth',false);show('app',true);text('connection',navigator.onLine?'Connecting…':'Offline');text('myHandle',me.handle);text('shareHandle','@'+(me.details?.username||me.handle));avatar($('myAvatar'),me);renderChats();refreshChats();loadFeatures();heartbeat(true)}
+function enterApp(p,configured=false){authEpoch++;resetRetry();resetAlerts();me=p;startWorkspace();window.devchatAndroid?.session();$('filter').value='';setChatFilter('all');presenceReachable=navigator.onLine;presenceLastAttempt=0;chatListSignature='';show('loading',false);show('auth',false);show('app',true);text('connection',navigator.onLine?'Connecting…':'Offline');text('myHandle',me.handle);text('shareHandle','@'+(me.details?.username||me.handle));avatar($('myAvatar'),me);renderChats();refreshChats();loadFeatures(configured);heartbeat(true)}
 function recovery(code){if(!code)return;text('recoveryCode',code.match(/.{1,4}/g).join('-'));$('recoveryDialog').showModal()}
 $('recoveryDialog').addEventListener('close',()=>text('recoveryCode',''));
 $('recoveryDialog').addEventListener('cancel',e=>e.preventDefault());
 $('copyRecovery').onclick=async()=>{try{await navigator.clipboard.writeText($('recoveryCode').textContent);toast('Recovery code copied. Store it privately.')}catch{toast('Please select and copy your recovery code manually.')}};
+// Timeouts apply only to startup reads. Never replay or cancel a message or login.
+let startupId=0;
+async function startupRead(path,timeout){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),timeout);
+ try{return await api(path,undefined,controller.signal)}
+ catch(e){
+   if(controller.signal.aborted)throw Error('Connection timed out. Check your network and try again.');
+   throw e;
+ }finally{clearTimeout(timer)}
+}
 async function init(){
+ const id=++startupId,epoch=authEpoch;
  if(androidBuild&&!navigator.onLine){showAuth();text('authError','You are offline. Reconnect or open saved history.');return}
- try{const c=await api('config');legacyMigration=c.legacyMigration;configureFeatures(c)}catch{}
- try{const v=await api('me');if(v.profile){enterApp(v.profile);return}if(v.legacy){legacyProfile=v.legacy;showAuth();authView('link');return}showAuth()}catch(e){showAuth();if(e.status!==401)text('authError',navigator.onLine?e.message:'You are offline. Sign in when connected, or unlock your local offline history.')}
+ const [config,session]=await Promise.allSettled([startupRead('config',4000),startupRead('me',10000)]);
+ if(epoch!==authEpoch||id!==startupId)return;
+ const configured=config.status==='fulfilled';
+ if(configured){legacyMigration=config.value.legacyMigration;configureFeatures(config.value)}
+ if(session.status==='fulfilled'){
+   const v=session.value;
+   if(v.profile){enterApp(v.profile,configured);return}
+   if(v.legacy){legacyProfile=v.legacy;showAuth();authView('link');return}
+   showAuth();
+ }else{
+   showAuth();
+   const e=session.reason;
+   if(e.status!==401)text('authError',navigator.onLine?e.message:'You are offline. Sign in when connected, or unlock your local offline history.');
+ }
 }
 $('loginTab').onclick=()=>authView('login');
 $('registerTab').onclick=()=>authView('register');

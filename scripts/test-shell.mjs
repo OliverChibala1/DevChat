@@ -21,3 +21,33 @@ for(const purpose of ['any','maskable'])for(const size of [192,512]){
  assert.ok(sw.includes(icon.src));
 }
 console.log('PASS: standard and maskable PWA images, dimensions and offline shell coverage.');
+
+// Exercise the startup code shipped to both the web client and the APK.
+const boot=app.slice(app.indexOf('let startupId='),app.indexOf("$('loginTab').onclick"));
+const events=[],requests=[];
+const ctx={AbortController,setTimeout,clearTimeout,androidBuild:false,navigator:{onLine:true},authEpoch:0,
+ api:(path,body,signal)=>new Promise((resolve,reject)=>{
+   assert.equal(body,undefined);
+   requests.push({path,resolve,reject});
+   signal.addEventListener('abort',()=>reject(Error('aborted')));
+ }),
+ configureFeatures:()=>events.push('config'),enterApp:(profile,ready)=>events.push([profile.handle,ready]),
+ showAuth:()=>events.push('login'),text:(_id,msg)=>events.push(msg)};
+new Script(boot).runInNewContext(ctx);
+const signedIn=ctx.init();
+assert.deepEqual(requests.map(r=>r.path),['config','me']);
+requests[1].resolve({profile:{handle:'demo'}});
+requests[0].resolve({legacyMigration:false});
+await signedIn;
+assert.deepEqual(events,['config',['demo',true]]);
+const stale=ctx.init();
+ctx.authEpoch++;
+requests[2].resolve({});requests[3].reject({status:401});
+await stale;
+assert.equal(events.length,2);
+const guest=ctx.init();
+requests[4].reject(Error('unavailable'));requests[5].reject({status:401});
+await guest;
+assert.deepEqual(events,['config',['demo',true],'login']);
+await assert.rejects(ctx.startupRead('me',5),/Connection timed out/);
+console.log('PASS: concurrent startup reads, stale session ignored, guest fallback and bounded timeout.');

@@ -6,9 +6,9 @@ function configureFeatures(c){features={...features,...c};
  text('mediaAllowance','Voice notes up to '+durationText(MAX_RECORD_MS)+' or '+sizeText(MAX_RECORD_BYTES)+'. Files up to '+sizeText(MAX_FILE_BYTES)+'. Larger photos are compressed before sending.');
 }
 function clearFeatureView(){vaultSession=null;vaultSelected=null;if($('vaultDialog').open)$('vaultDialog').close();isAdmin=false;offlineEnabled=false;queueRows=[];reportDraft=null;show('queueBar',false);show('adminSection',false);$('queueList').replaceChildren();$('adminReports').replaceChildren();text('accountId','');$('emailResetCode').value='';$('emailNewPassword').value='';$('verifyCode').value=''}
-async function loadFeatures(){
+async function loadFeatures(configured=false){
  const epoch=authEpoch,current=me?.account_id;
- try{configureFeatures(await api('config'))}catch{}
+ if(!configured)try{configureFeatures(await startupRead('config',4000))}catch{}
  if(epoch!==authEpoch||!me)return;
  try{offlineEnabled=!!current&&localStorage.getItem('devchat-offline:'+current)==='yes'}catch{offlineEnabled=false}
  try{const v=await api('admin/status');if(epoch===authEpoch)isAdmin=v.admin}catch{}
