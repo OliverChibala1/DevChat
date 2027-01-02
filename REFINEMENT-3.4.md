@@ -1,6 +1,6 @@
-# DevChat 3.4.0 release candidate
+# DevChat 3.4.0 review archive
 
-This branch is for local review. The existing [web app](https://devchat-oliver.vercel.app/), [Android downloads](https://devchat-android.vercel.app/) and [signed 3.3.1 release](https://github.com/OliverChibala1/DevChat/releases/tag/v3.3.1) remain the public versions until a separate release is approved. The safety checkpoint is `checkpoint/working-3.3.1` at `e0f300b`.
+These notes describe the initial 3.4.0 candidate, including its storage limits and release plan. See the [changelog](CHANGELOG.md) for subsequent releases and the [Android guide](ANDROID-INSTALLATION.md) for current downloads.
 
 ## What changed
 

@@ -4,19 +4,27 @@
 
 Connect with fellow developers, exchange ideas, share code, solve problems and build incredible projects together.
 
-[**Open DevChat**](https://devchat-oliver.vercel.app/) · [**Download Android APK**](https://devchat-android.vercel.app/DevChat-3.4.1.apk) · [**Installation guide and QR code**](https://devchat-android.vercel.app/)
+[**Open DevChat**](https://devchat-oliver.vercel.app/) · [**Download Android APK**](https://github.com/OliverChibala1/DevChat/releases/download/v3.4.2/DevChat-3.4.2.apk) · [**Android download page and QR code**](https://devchat-android.vercel.app/) · [**Release notes**](https://github.com/OliverChibala1/DevChat/releases/tag/v3.4.2)
 
 ## Get started
 
 | Platform | How to join |
 | --- | --- |
 | Web | Open [devchat-oliver.vercel.app](https://devchat-oliver.vercel.app/) in a browser. Choose **Create Account** or sign in with your email and password. |
-| Android 8+ | Install the [signed DevChat 3.4.1 APK](https://devchat-android.vercel.app/DevChat-3.4.1.apk) (11.8 MB). On a slow connection, use the [resumable download](https://devchat-android.vercel.app/). |
+| Android 8+ | Install the [signed DevChat 3.4.2 APK](https://github.com/OliverChibala1/DevChat/releases/download/v3.4.2/DevChat-3.4.2.apk) (11.8 MB). The [resumable download page](https://devchat-android.vercel.app/) shows the version currently on Vercel. |
 | Other phones and tablets | Open the web app and choose **Add to Home Screen** or **Install app** if your browser offers it. |
 
 The web app and APK share accounts and messages. If the Vercel links time out, try the [alternate web and Android page](https://devchat.oliverchibala.workers.dev/download). To invite someone, share the web link or open **Profile → Invite friends**.
 
 Register with a name, email address and password. DevChat generates your unique handle. **Keep your recovery code somewhere private.** The hosted app currently uses saved codes for password recovery. Email delivery and SMS verification require additional provider setup.
+
+## Start a chat with a friend
+
+1. Open **Profile → Copy link**. Send that link to your friend. **Invite friends** also has general links for installing the app.
+2. Your friend opens the profile link in a browser, signs in to their own account and taps **Message**.
+3. After they send the first message, open **Chats** to reply. Neither person has to join the public directory.
+
+To stay in the APK, open **Discover → Find developers** and enter the exact username shown under your friend’s name in **Profile**. Version 3.4.2 also accepts a profile link in this field. Choose **Message** on their profile. You can choose a shorter username under **Profile → Choose username** at any time.
 
 ## Collaborate in a chat
 
@@ -46,6 +54,7 @@ npm test
 npm run validate
 node scripts/test-vercel.mjs
 node scripts/test-forward.mjs
+node vercel-chat/test-private.mjs
 ```
 
 The browser suites also require Firefox. Set `FIREFOX_BIN` if Firefox is installed outside `/usr/bin/firefox`.
