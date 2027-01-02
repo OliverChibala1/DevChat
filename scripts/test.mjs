@@ -114,7 +114,7 @@ assert.ok((await req('bob','search?q=alice')).data.results[0].avatar_version>0);
 async function getPhoto(cookie){return worker.fetch(new Request(origin+'/api/avatar/alice',{headers:cookie?{cookie}:undefined}),env)}
 assert.equal((await getPhoto()).status,401);const photoResp=await getPhoto(cookies.get('bob'));assert.equal(photoResp.status,200);assert.deepEqual(new Uint8Array(await photoResp.arrayBuffer()),jpeg);
 assert.equal((await req('alice','avatar?remove=1',{})).status,200);assert.equal((await getPhoto(cookies.get('bob'))).status,404);
-for(const path of ['/manifest.webmanifest','/sw.js','/icon-192.png','/icon-512.png'])assert.equal((await worker.fetch(new Request(origin+path),env)).status,200);
+for(const path of ['/manifest.webmanifest','/sw.js','/icon-192.png','/icon-512.png','/maskable-192.png','/maskable-512.png','/favicon.png'])assert.equal((await worker.fetch(new Request(origin+path),env)).status,200);
 console.log('PASS: independent accounts, secure cookie sessions, sign-out, recovery rotation, owner-only email, safe legacy migration, profile photo upload/read/remove and installable app assets.');
 
 // Developer collaboration: existing private messages remain private, and project groups
@@ -162,7 +162,7 @@ assert.equal((await fetchFile('bob','group',groupFile.data.id)).status,404);
 assert.equal((await req('bob','thread?peer='+encodeURIComponent(group.handle))).status,404);
 assert.equal((await req('alice','thread?peer='+encodeURIComponent(group.handle))).status,200);
 assert.equal((await req('alice','groups',{name:'Missing user',members:['no_such_user']})).status,400);
-const home=await (await worker.fetch(new Request(origin+'/'),env)).text();assert.ok(!home.includes('ChatGPT'));assert.ok(home.includes('Create project group'));
+const home=await (await worker.fetch(new Request(origin+'/'),env)).text();assert.ok(!home.includes('ChatGPT'));assert.ok(home.includes('id="projectTitle">Create project')&&home.includes('id="advancedProject"'));
 assert.equal(JSON.parse(await (await worker.fetch(new Request(origin+'/manifest.webmanifest'),env)).text()).display,'standalone');
 console.log('PASS: private group creation, membership and leave, group code messages, unread handling, idempotency, direct and group file sharing, photo preview, download isolation, hostile HTML forced download, and independent DevChat install metadata.');
 const group2=(await req('alice','groups',{name:'Voice team',members:['bob']})).data.peer;

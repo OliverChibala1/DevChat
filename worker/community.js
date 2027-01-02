@@ -13,6 +13,9 @@ async function teamRoute(db,id,b){
  const owner=g.owner===id;
  if(b.action==='details'){
    const details=fields(b.details,projectFields);
+   const listed=!!JSON.parse(g.details).listed;
+   if(listed&&!owner)return fail('Only the owner can edit a listed project.',403);
+   if(owner&&typeof b.listed==='boolean'?b.listed:listed)details.listed=true;
    if(details.repository&&!validLink(details.repository))return fail('Use an HTTPS repository URL.');
    await db.prepare('UPDATE dev_groups SET details=? WHERE id=?').bind(JSON.stringify(details),group).run();
    return json({ok:true});
@@ -24,7 +27,7 @@ async function teamRoute(db,id,b){
    await db.prepare('INSERT INTO team_invites VALUES(?,?,?,NULL,?)').bind(token,group,id,Date.now()+86400000).run();
    return json({token});
  }
- const p=await byHandle(db,clean(b.handle,24));
+ const p=await byUsername(db,clean(b.handle,24).toLowerCase());
  if(!p||p.id===g.owner||p.id===id)return fail('Choose a different member.');
  const member=await groupFor(db,p.id,group);
  if(!member&&b.action==='add'){
@@ -39,7 +42,7 @@ async function teamRoute(db,id,b){
  }else if(member&&owner&&b.action==='role'&&['Administrator','Contributor','Viewer'].includes(b.value)){
    await db.prepare('UPDATE group_members SET role=? WHERE group_id=? AND profile_id=?').bind(b.value,group,p.id).run();
  }else if(member&&owner&&b.action==='transfer'){
-   await db.batch([db.prepare('UPDATE dev_groups SET owner=? WHERE id=? AND owner=?').bind(p.id,group,id),
+   await db.batch([db.prepare("UPDATE dev_groups SET owner=?,details=json_remove(details,'$.listed') WHERE id=? AND owner=?").bind(p.id,group,id),
      db.prepare("UPDATE group_members SET role='Contributor' WHERE group_id=? AND profile_id IN (?,?)").bind(group,id,p.id),
      db.prepare('DELETE FROM team_invites WHERE team=?').bind(group)]);
  }else return fail('Cannot perform this membership action.',403);
@@ -82,7 +85,7 @@ async function updatesRoute(db,id,request,url,media){
      return new Response(object.body,{headers:{...headers,'content-type':'image/jpeg'}});
    }
    const posts=(await db.prepare(`SELECT u.id,u.body,u.created,u.expires,u.audience,u.photo IS NOT NULL photo,p.handle,p.name,
-   (SELECT json_group_array(json_object('handle',a.handle,'body',r.body)) FROM update_responses r JOIN profiles a ON r.author=a.id
+   (SELECT json_group_array(json_object('handle',a.handle,'name',a.name,'body',r.body)) FROM update_responses r JOIN profiles a ON r.author=a.id
     WHERE r.post=u.id AND NOT EXISTS (SELECT 1 FROM blocks WHERE (owner=v.uid AND peer=r.author) OR (peer=v.uid AND owner=r.author))) replies
    FROM updates u JOIN profiles p ON u.author=p.id CROSS JOIN (SELECT ? uid) v WHERE ${postAccess} ORDER BY u.id DESC LIMIT 30`).bind(id,now).all()).results;
    return json({posts:posts.map(p=>({...p,replies:JSON.parse(p.replies)}))});
@@ -91,6 +94,11 @@ async function updatesRoute(db,id,request,url,media){
  const photo=request.headers.get('content-type')==='image/jpeg';
  let b;try{b=photo?JSON.parse(decodeURIComponent(request.headers.get('x-update'))):await input(request)}catch{return fail('Invalid update.')}const body=clean(b?.body,800);
  if(!body)return fail('Write an update.');
+ if(b.edit!==undefined){
+   if(photo||!Number.isSafeInteger(b.edit))return fail('Invalid update.');
+   const saved=await db.prepare('UPDATE updates SET body=? WHERE id=? AND author=? AND (expires IS NULL OR expires>?) RETURNING id').bind(body,b.edit,id,now).first();
+   return saved?json({ok:true}):fail('Update unavailable.',404);
+ }
  if(b.post){
    const row=await db.prepare('SELECT u.id FROM updates u CROSS JOIN (SELECT ? uid) v WHERE u.id=? AND '+postAccess).bind(id,Number(b.post)||0,now).first();
    if(!row)return fail('Update unavailable.',404);
@@ -101,7 +109,7 @@ async function updatesRoute(db,id,request,url,media){
      if(!await limit(db,'free-media:'+id,80,86400000))return fail('Daily upload limit reached.',429);
      const bytes=await boundedBytes(request,524288);
      if(bytes.length<32||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)return fail('Invalid JPEG.');
-     key=media.key('update');await media.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});
+     key=await media.key('update');await media.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});
    }
    try{await db.prepare('INSERT INTO updates(author,body,audience,created,expires,photo) VALUES(?,?,?,?,?,?)').bind(id,body,b.audience==='Everyone'?'Everyone':'Connections',now,String(b.temporary)==='true'?now+86400000:null,key).run()}
    catch(error){if(key)await media.delete(key);throw error}
@@ -128,10 +136,24 @@ async function communityRoute(request,env,url,auth,me){
    return json({preferences:JSON.parse(row.preferences)});
  }
  if(path==='/api/portrait')return identityImage(request,env,url,id);
+ if(path==='/api/public-projects'&&!post){
+   if(!await limit(db,'project-search:'+id,45,60000))return fail('Please wait before searching again.',429);
+   const q=clean(url.searchParams.get('q'),80).toLowerCase();
+   const rows=(await db.prepare(`SELECT g.name,p.name owner,p.handle,
+     json_extract(g.details,'$.description') description,json_extract(g.details,'$.technologies') technologies,
+     json_extract(g.details,'$.skills') skills FROM dev_groups g JOIN profiles p ON p.id=g.owner
+     WHERE json_extract(g.details,'$.listed')=1 AND COALESCE(json_extract(p.preferences,'$.privateProfile'),0)=0
+     AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner=? AND peer=p.id) OR (peer=? AND owner=p.id))
+     AND NOT EXISTS(SELECT 1 FROM suspensions WHERE profile_id=p.id)
+     AND instr(lower(g.name||' '||COALESCE(json_extract(g.details,'$.description'),'')||' '||
+       COALESCE(json_extract(g.details,'$.technologies'),'')||' '||COALESCE(json_extract(g.details,'$.skills'),'')),?)>0
+     ORDER BY g.created_at DESC LIMIT 24`).bind(id,id,q).all()).results;
+   return json({projects:rows});
+ }
  if(path==='/api/discover'&&!post)return developers(db,id,url);
  if(path==='/api/connections'&&post)return connectionsRoute(db,id,await input(request));
  if(path==='/api/team'&&post)return teamRoute(db,id,await input(request));
- if(path==='/api/updates')return updatesRoute(db,id,request,url,devchatMedia(env));
+ if(path==='/api/updates')return updatesRoute(db,id,request,url,devchatMedia(env,id));
  if(path==='/api/project'&&!post){
    const r=await roomFor(db,id,url.searchParams.get('peer'));
    if(!r?.group)return fail('Project not found.',404);
@@ -168,7 +190,7 @@ async function communityRoute(request,env,url,auth,me){
 
 // Profile covers and project images use the existing authenticated media store.
 async function identityImage(request,env,url,id){
- const db=env.DB,media=devchatMedia(env),group=groupId(url.searchParams.get('peer'));
+ const db=env.DB,media=devchatMedia(env,id),group=groupId(url.searchParams.get('peer'));
  const member=group&&await groupFor(db,id,group);
  const p=!group&&await byHandle(db,clean(url.searchParams.get('peer'),24));
  if(group?!member:!p||await isBlocked(db,id,p.id)||await suspended(db,p.id))return fail('Image unavailable.',404);
@@ -187,7 +209,7 @@ async function identityImage(request,env,url,id){
    if(request.headers.get('content-type')!=='image/jpeg')return fail('Use JPEG.');
    let data;try{data=await boundedBytes(request,524288)}catch{return fail('Use a smaller image.',413)}
    if(data.length<32||data[0]!==255||data[1]!==216||data[2]!==255||data.at(-2)!==255||data.at(-1)!==217)return fail('Invalid JPEG.');
-   next=media.key('portrait');await media.put(next,data,{httpMetadata:{contentType:'image/jpeg'}});
+   next=await media.key('portrait');await media.put(next,data,{httpMetadata:{contentType:'image/jpeg'}});
  }
  const stamp=next?Date.now():0;
  try{await db.prepare('UPDATE '+table+' SET '+key+'=?,'+version+'=? WHERE id=?').bind(next,stamp,target).run()}

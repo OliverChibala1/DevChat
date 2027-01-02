@@ -3,7 +3,7 @@
 (()=>{
  const bridge=window.DevChatDevice;
  const post=(type,value='',extra={})=>bridge?.postMessage(JSON.stringify({type,value,...extra}));
- let notifications=false,pendingText='',emojiPeer='',lastInbox=null,shareOpen=false,photoUrl='';
+ let notifications=false,pendingText='',emojiPeer='',lastInbox=null,shareOpen=false;
  const retry=btn('Retry connection',async()=>{
    if(me){await refreshChats();await refreshThread();return}
    await init();
@@ -66,41 +66,6 @@
    lastInbox=true;offerShare();network();
  }
 
- // Keep photos within the backend limit without cropping screenshots to squares.
- async function photo(original){
-   const peer=selected.handle, epoch=authEpoch;
-   let file=original;
-   if(file.size>MAX_FILE_BYTES && /^image\/(png|jpe?g|webp)$/.test(file.type)){
-     if(file.size>20*1024*1024){toast('Choose a photo under 20 MB.');return}
-     const src=URL.createObjectURL(file),image=new Image();
-     try{
-       image.src=src;await image.decode();
-       const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-       for(const width of [1920,1440,1080,800,520]){
-         const scale=Math.min(1,width/Math.max(image.width,image.height));
-         canvas.width=Math.max(1,Math.round(image.width*scale));canvas.height=Math.max(1,Math.round(image.height*scale));
-         ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
-         ctx.drawImage(image,0,0,canvas.width,canvas.height);
-         const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',.82));
-         if(blob&&blob.size<=MAX_FILE_BYTES){
-           file=new File([blob],original.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'});break;
-         }
-       }
-     }catch{toast('Unable to prepare this photo.');return}
-     finally{URL.revokeObjectURL(src)}
-   }
-   if(selected?.handle!==peer||epoch!==authEpoch||fileSending||$('fileDialog').open)return;
-   previewFile(file);
-   if($('fileDialog').open && /^image\/(png|jpeg|gif|webp)$/.test(file.type)){
-     const img=el('img','sendPreview');img.alt='Photo preview';photoUrl=URL.createObjectURL(file);
-     img.src=photoUrl;$('fileTarget').after(img);
-     if(original!==file)text('fileSize',sizeText(file.size)+' · Optimized for sending');
-   }
- }
- $('fileDialog').addEventListener('close',()=>{
-   if(photoUrl)URL.revokeObjectURL(photoUrl);photoUrl='';document.querySelector('.sendPreview')?.remove();
- });
-
  function media(){
    const d=sheet('Shared media','wide'),list=el('div'),peer=selected.handle;
    let mode='Photos';
@@ -137,7 +102,7 @@
    render();
  }
 
- window.devchatAndroid={connected:!!bridge,inbox,photo,media,alertStatus,
+ window.devchatAndroid={connected:!!bridge,inbox,photo:prepareFile,media,alertStatus,
    session(){lastInbox=null;post('session',me.account_id);network()},
    logout(){lastInbox=null;pendingText='';notifications=false;post('logout');document.querySelector('.newMessage')?.remove();connectionButton.hidden=true},
    share:value=>post('share',value)

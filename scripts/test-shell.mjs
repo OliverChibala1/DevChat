@@ -11,3 +11,13 @@ for(const m of app.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'mi
 const manifest=JSON.parse(await get('/manifest.webmanifest'));assert.equal(manifest.name,'DevChat');assert.equal(manifest.display,'standalone');
 assert.ok(!sw.includes('/api/'),'public shell must not cache private APIs');
 console.log('PASS: composed client and service worker parse, all direct DOM references exist, unique IDs, standalone manifest, no API caching.');
+
+for(const purpose of ['any','maskable'])for(const size of [192,512]){
+ const icon=manifest.icons.find(i=>i.purpose===purpose&&i.sizes===size+'x'+size);
+ const r=await worker.fetch(new Request(origin+icon.src),{});
+ assert.equal(r.headers.get('content-type'),'image/png');
+ const data=new DataView(await r.arrayBuffer());
+ assert.equal(data.getUint32(16),size);assert.equal(data.getUint32(20),size);
+ assert.ok(sw.includes(icon.src));
+}
+console.log('PASS: standard and maskable PWA images, dimensions and offline shell coverage.');

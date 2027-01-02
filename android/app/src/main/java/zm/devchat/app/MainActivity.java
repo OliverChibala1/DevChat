@@ -187,7 +187,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xff101828);
+        root.setBackgroundColor(0xff0c151c);
         if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((view,insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom); return insets;

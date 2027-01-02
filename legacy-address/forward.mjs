@@ -2,7 +2,7 @@
 // origin while sending requests to the single active DevChat service on Vercel.
 const current='https://devchat-oliver.vercel.app';
 const downloads='https://devchat-android.vercel.app';
-const publicFiles=new Set(['/','/app.js','/style.css','/sw.js','/manifest.webmanifest','/icon-192.png','/icon-512.png']);
+const publicFiles=new Set(['/','/app.js','/style.css','/sw.js','/manifest.webmanifest','/icon-192.png','/icon-512.png','/maskable-192.png','/maskable-512.png','/favicon.png']);
 const downloadFiles=new Set(['/site.css','/site.js','/icon.png','/qrcode.js','/LICENSE-qrcode.txt']);
 const fail=(status,error)=>Response.json({error},{status,headers:{'cache-control':'no-store'}});
 export default {

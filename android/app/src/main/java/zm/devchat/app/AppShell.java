@@ -17,6 +17,9 @@ final class AppShell {
             case "/android/app.js": file = "app.js"; mime = "text/javascript"; break;
             case "/android/style.css": file = "style.css"; mime = "text/css"; break;
             case "/manifest.webmanifest": file = "manifest.webmanifest"; mime = "application/manifest+json"; break;
+            case "/maskable-192.png":
+            case "/maskable-512.png":
+            case "/favicon.png":
             case "/icon-192.png":
             case "/icon-512.png": file = path.substring(1); mime = "image/png"; break;
             default: return null;

@@ -1,6 +1,6 @@
 // Never cache authenticated API requests, audio recordings, or profile photos.
-const CACHE='devchat-shell-v11';
-const files=['/','/app.js','/style.css','/icon-192.png','/icon-512.png','/manifest.webmanifest'];
+const CACHE='devchat-shell-v12';
+const files=['/','/app.js','/style.css','/icon-192.png','/icon-512.png','/maskable-192.png','/maskable-512.png','/favicon.png','/manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(files)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('devchat-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
 self.addEventListener('fetch',e=>{

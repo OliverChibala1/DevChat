@@ -19,12 +19,12 @@ jobs:
       - run: npm ci --prefix vercel-chat
       - run: npm test
       - run: npm run validate
-      - run: node scripts/test-vercel.mjs
       - run: node scripts/test-forward.mjs
       - name: Check deployment bundles
         run: |
           web=$(node scripts/vercel-chat.mjs)
           node --check "$web/server/engine.mjs"
+          node scripts/test-vercel.mjs "$web"
           node --check "$web/api/gateway.mjs"
           node --check "$web/public/app.js"
           node scripts/android-assets.mjs "$RUNNER_TEMP/android"

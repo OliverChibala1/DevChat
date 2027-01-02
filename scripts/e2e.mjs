@@ -55,6 +55,10 @@ try{
  console.log('Dark tablet registration, sign-in, password visibility and recovery dialog OK');
  const a=await account('reviewer',390),b=await account('teammate',1280);
  console.log('Registration and cookie persistence OK');
+ await a.bringToFront();await click(a,'[data-chat-filter=archived]');
+ await visible(a,'.emptyChats');
+ if(process.env.CAPTURE)await a.screenshot({path:'/tmp/dc-archived.png'});
+ await click(a,'[data-chat-filter=all]');await b.bringToFront();
  await click(b,'#navProfile');await button(b,'Edit profile');await set(b,'#editSkills','Python');await click(b,'#directory');await click(b,'#settingsForm .primary');
  await b.waitForFunction(()=>!document.querySelector('#settingsDialog').open);
  await a.bringToFront();await click(a,'#navDiscover');await set(a,'#workspace input','Python');await button(a,'Message','#workspace');
@@ -74,10 +78,16 @@ try{
  await wait(900);await click(a,'#pauseVoice');await wait(240);await click(a,'#pauseVoice');await wait(1700);
  await click(a,'#stopVoice');await visible(a,'#sendVoice');
  await a.evaluate(async()=>{
-   const original=window.fetch;
+   const send=XMLHttpRequest.prototype.send;
    let attempts=0;
-   window.fetch=(...args)=>{if(args[0].startsWith('/api/send-voice')&&++attempts===1)throw Error('Simulated upload interruption');return original(...args)};
-   try{await sendVoice();if(!voiceSession?.blob||voiceSession.phase!=='review')throw Error('Voice draft lost after interruption')}finally{window.fetch=original}
+   XMLHttpRequest.prototype.send=function(data){
+     if(data instanceof Blob&&++attempts===1){this.dispatchEvent(new Event('error'));this.dispatchEvent(new Event('loadend'));return}
+     return send.call(this,data);
+   };
+   try{
+     await sendVoice();
+     if(attempts!==1||!voiceSession?.blob||voiceSession.phase!=='review')throw Error('Voice draft lost after interruption');
+   }finally{XMLHttpRequest.prototype.send=send}
  });
  await click(a,'#sendVoice');await visible(a,'.voiceMessageBubble');
  console.log('Voice recording with simulated mic OK');
@@ -134,7 +144,15 @@ try{
  assert.equal(await b.evaluate(async()=>await (await fetch(document.querySelector('.attachmentLink').href)).text()),'Hello');
  console.log('Simulated interrupted send, encrypted queue replay, PWA cache and authenticated file OK');
  await a.bringToFront();await click(a,'#back');await visible(a,'#navProjects');await click(a,'#navProjects');await a.waitForFunction(()=>document.querySelector('#navProjects').matches('[aria-current]'));
- await button(a,'New project');await click(a,'#memberPicker .menuItem');await set(a,'#groupName','Python team');await click(a,'#createGroupBtn');
+ await button(a,'New project');await visible(a,'#createGroupBtn');
+ assert.equal(await a.$eval('#advancedProject',n=>n.open),false);
+ if(process.env.CAPTURE)await a.screenshot({path:'/tmp/dc-project.png'});
+ await click(a,'#advancedProject summary');await a.setViewport({width:360,height:480});
+ assert.ok(await a.evaluate(()=>['createGroupBtn','cancelProject'].every(id=>{
+   const r=document.getElementById(id).getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight&&r.right<=innerWidth;
+ })));
+ await a.setViewport({width:390,height:800});await click(a,'#advancedProject summary');
+ await click(a,'#memberPicker .menuItem');await set(a,'#groupName','Python team');await set(a,'#projectDescription','Build a parser together');await click(a,'#createGroupBtn');
  await visible(a,'#messageInput');await click(a,'#attachBtn');await button(a,'Task','.menu');
  await set(a,'.sheet [name=title]','Write tests');await a.select('.sheet [name=assignee]',await b.$eval('#myHandle',n=>n.textContent));await click(a,'.sheet form .primary');
  await a.waitForFunction(()=>document.querySelector('#messages').textContent.includes('Write tests'));
@@ -143,8 +161,13 @@ try{
  await button(a,'Overview','.sheet');await a.waitForFunction(()=>document.querySelector('.projectContent')?.textContent.includes('1 of 1'));
  console.log('Project member picker, board and progress OK');
  await a.goBack();await a.waitForFunction(()=>!document.querySelector('dialog[open]'));
- await click(a,'#navUpdates');await set(a,'#workspace [name=body]','Milestone reached');await a.select('#workspace [name=audience]','Everyone');await button(a,'Post update','#workspace');
+ await click(a,'#navUpdates');await click(a,'.updateComposer summary');await set(a,'#workspace [name=body]','Milestone reached');await a.select('#workspace [name=audience]','Everyone');await button(a,'Post update','#workspace');
  await a.waitForFunction(()=>document.querySelector('#workspace').textContent.includes('Milestone reached'));
+ await button(a,'Save','#workspace');await button(a,'Edit','#workspace');
+ await set(a,'.sheet [name=body]','Milestone reached · **parser** · `v1` https://github.com/example/parser <img src=x>');
+ await button(a,'Save changes','.sheet');await visible(a,'.updateBody .repoLink');
+ assert.equal(await a.$eval('.updateBody',n=>!n.querySelector('img')&&n.querySelector('strong').textContent==='parser'&&n.querySelector('code').textContent==='v1'),true);
+ if(process.env.CAPTURE)await a.screenshot({path:'/tmp/dc-updates.png'});
  await click(a,'#navProfile');await button(a,'QR code','#workspace');await visible(a,'.sheet canvas');await a.goBack();
  await a.waitForFunction(()=>!document.querySelector('dialog[open]'));
  await button(a,'Sign out  ›','#workspace');await visible(a,'#submitAuth');

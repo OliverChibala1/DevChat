@@ -121,7 +121,7 @@ function composeCard(kind,parent=null,start,end,revision=false){
  const add=(label,key,t='',v='',max=160)=>field(form,label,key,t,v,max);
  if(kind==='code'){
    add('Snippet title','title','',parent?.info.title||'',100);
-   add('Language','language',Object.keys(languages),parent?.info.language||'Python');
+   add('Language','language',Object.keys(languages),parent?.info.language||options.language||'Python');
    const source=add('Source code','source','area',revision?parent.body:'',4000);source.className='source';source.spellcheck=false;source.required=true;
    source.onkeydown=e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();source.setRangeText('    ',source.selectionStart,source.selectionEnd,'end')}};
  }else if(kind==='invitation'){

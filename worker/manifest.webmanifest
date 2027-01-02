@@ -1,10 +1,43 @@
 {
- "id":"/","name":"DevChat","short_name":"DevChat",
- "description":"Conversations and collaboration for developers.",
- "start_url":"/","scope":"/","display":"standalone","display_override":["standalone","minimal-ui"],"lang":"en","orientation":"any",
- "theme_color":"#087F5B","background_color":"#087F5B",
- "icons":[
-  {"src":"/icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
-  {"src":"/icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
- ]
+  "id": "/",
+  "name": "DevChat",
+  "short_name": "DevChat",
+  "description": "Connect. Build. Collaborate.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "lang": "en",
+  "orientation": "any",
+  "theme_color": "#047857",
+  "background_color": "#0C151C",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }

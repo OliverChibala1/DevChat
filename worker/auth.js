@@ -50,9 +50,9 @@ async function handleAuth(request,env,url){
    const handle=b.handle===undefined?'dev_'+randomHex(8):clean(b.handle,25).toLowerCase();
    if(!validHandle(handle)||!name||!email||!passwordOk(password))return fail('Enter a name, a valid email and a password of 6–128 characters.');
    if(!await limit(db,'signup:'+ip,30,3600000))return fail('Too many registrations. Try again later.',429);
-   if(await byHandle(db,handle))return fail('That username is taken.',409);
+   if(await byUsername(db,handle))return fail('That username is taken.',409);
    const id='local:'+crypto.randomUUID(),d=await credentialData(password,pepper),now=Date.now();
-   try{await db.batch([db.prepare('INSERT INTO profiles(id,handle,name,created_at,last_seen,email,email_login) VALUES(?,?,?,?,?,?,1)').bind(id,handle,name,now,now,email),db.prepare('INSERT INTO credentials(profile_id,salt,verifier,recovery_hash,updated_at) VALUES(?,?,?,?,?)').bind(id,d.salt,d.verifier,d.recoveryHash,now)])}catch(e){
+   try{await db.batch([db.prepare("INSERT INTO profiles(id,handle,name,created_at,last_seen,email,email_login) SELECT ?,?,?,?,?,?,1 WHERE NOT EXISTS(SELECT 1 FROM profiles WHERE json_extract(details,'$.username')=?)").bind(id,handle,name,now,now,email,handle),db.prepare('INSERT INTO credentials(profile_id,salt,verifier,recovery_hash,updated_at) VALUES(?,?,?,?,?)').bind(id,d.salt,d.verifier,d.recoveryHash,now)])}catch(e){
      if(/duplicate email/i.test(e.message))return fail('This email is already in use. Sign in instead.',409);
      if(/profiles.handle/i.test(e.message))return fail('That username is taken.',409);
      throw e;

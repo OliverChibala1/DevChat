@@ -6,6 +6,7 @@ const validHandle=s=>/^[a-z0-9_]{3,24}$/.test(s);
 const profileCols='handle,name,last_seen,avatar_version,about,developer_role,skills,share_presence,share_reads,directory,details,preferences,cover_version';
 const getProfile=(db,id)=>db.prepare('SELECT '+profileCols+' FROM profiles WHERE id=?').bind(id).first();
 const byHandle=(db,handle)=>db.prepare('SELECT id,'+profileCols+' FROM profiles WHERE handle=?').bind(handle).first();
+const byUsername=(db,name)=>db.prepare("SELECT id,"+profileCols+" FROM profiles WHERE handle=? OR json_extract(details,'$.username')=? ORDER BY handle=? DESC LIMIT 1").bind(name,name,name).first();
 const GROUP_ID=/^group:[a-f0-9-]{36}$/;
 const groupId=value=>typeof value==='string'&&GROUP_ID.test(value)?value.slice(6):null;
 async function groupFor(db,id,group){return db.prepare('SELECT g.id,g.name,g.owner,g.created_at,g.details,g.photo_version,m.read_id,m.role FROM dev_groups g JOIN group_members m ON g.id=m.group_id WHERE g.id=? AND m.profile_id=?').bind(group,id).first()}
@@ -66,13 +67,12 @@ async function route(request,env,ctx){
  if(method==='GET'&&path==='/style.css')return new Response(CSS,{headers:{...headers,'content-type':'text/css; charset=utf-8'}});
  if(method==='GET'&&path==='/manifest.webmanifest')return new Response(MANIFEST,{headers:{...headers,'content-type':'application/manifest+json'}});
  if(method==='GET'&&path==='/sw.js')return new Response(SW,{headers:{...headers,'content-type':'application/javascript; charset=utf-8','service-worker-allowed':'/'}});
- if(method==='GET'&&(path==='/icon-192.png'||path==='/icon-512.png'))return new Response(Uint8Array.from(atob(path==='/icon-192.png'?ICON192:ICON512),c=>c.charCodeAt(0)),{headers:{...headers,'content-type':'image/png'}});
+ if(method==='GET'&&path.endsWith('.png')&&typeof ICONS!=='undefined'&&Object.hasOwn(ICONS,path))return new Response(Uint8Array.from(atob(ICONS[path]),c=>c.charCodeAt(0)),{headers:{...headers,'content-type':'image/png'}});
  if(!path.startsWith('/api/'))return fail('Not found',404);
  if(method!=='GET'&&method!=='POST'&&!(method==='HEAD'&&(path.startsWith('/api/audio/')||path.startsWith('/api/avatar/')||path.startsWith('/api/attachment/'))))return fail('Method not allowed',405);
  if(method==='POST'&&(request.headers.get('origin')!==url.origin||request.headers.get('sec-fetch-site')==='cross-site'))return fail('Request origin not allowed',403);
  const db=env.DB;
  if(!db)return fail('Database is temporarily unavailable.',503);
- const media=devchatMedia(env);
  const emailAuth=await unauthEmail(request,env,url,ctx);if(emailAuth)return emailAuth;
  const authResponse=await handleAuth(request,env,url);if(authResponse)return authResponse;
  const auth=await authSession(db,request),id=auth?.id;
@@ -87,6 +87,8 @@ async function route(request,env,ctx){
    return fail('Please sign in to DevChat.',401);
  }
  if(await suspended(db,id))return fail('This account is suspended.',403);
+ const media=devchatMedia(env,id);
+ if(path==='/api/media-usage'&&method==='GET')return json(await mediaUsage(env,id));
  const me=await getProfile(db,id);
  if(path==='/api/me'&&method==='GET')return json({profile:await ownProfile(db,id),serverTime:Date.now()});
  if(path==='/api/presence'&&method==='POST'){
@@ -97,7 +99,7 @@ async function route(request,env,ctx){
    return json({ok:true,serverTime:now});
  }
  if(path==='/api/profile/view'&&method==='GET'){
-   const p=await byHandle(db,clean(url.searchParams.get('handle'),24).toLowerCase());
+   const p=await byUsername(db,clean(url.searchParams.get('handle'),24).toLowerCase());
    if(!p||await suspended(db,p.id))return fail('Profile not found.',404);
    return json({profile:await viewedProfile(db,p,id)});
  }
@@ -123,7 +125,7 @@ async function route(request,env,ctx){
    if(b.details){
      const details=fields(b.details,profileFields);
      if(details.github&&!validLink(details.github,true)||details.portfolio&&!validLink(details.portfolio)||details.availability&&!availability.includes(details.availability))return fail('Check availability and HTTPS links.');
-     statements.push(db.prepare('UPDATE profiles SET details=?,directory=?,share_reads=? WHERE id=?').bind(JSON.stringify(details),Number(b.directory===true&&!b.preferences?.privateProfile),Number(b.share_reads!==false),id));
+     statements.push(db.prepare("UPDATE profiles SET details=json_patch(?,json_object('username',json_extract(details,'$.username'))),directory=?,share_reads=? WHERE id=?").bind(JSON.stringify(details),Number(b.directory===true&&!b.preferences?.privateProfile),Number(b.share_reads!==false),id));
    }
    if(before.email!==email)statements.push(db.prepare('DELETE FROM email_tokens WHERE profile_id=?').bind(id));
    try{await db.batch(statements)}catch(e){
@@ -134,6 +136,16 @@ async function route(request,env,ctx){
  }
  if(!me)return fail('Create your DevChat profile first.',403);
  if(path==='/api/message'&&method==='POST')return messageAction(db,id,me,await input(request));
+ if(path==='/api/username'&&method==='POST'){
+   const b=await input(request),username=clean(b.username,26).toLowerCase().replace(/^@/,'');
+   if(!validHandle(username)||/^dev_[0-9a-f]{16}$/.test(username))return fail('Use 3–24 letters, numbers or underscores.');
+   if(!await limit(db,'username:'+id,10,3600000))return fail('Try again later.',429);
+   const changed=await db.prepare(`UPDATE profiles SET details=json_set(details,'$.username',?) WHERE id=?
+     AND NOT EXISTS (SELECT 1 FROM profiles WHERE id<>? AND (handle=? OR json_extract(details,'$.username')=?))
+     RETURNING id`).bind(username,id,id,username,username).first();
+   if(!changed)return fail('That username is taken.',409);
+   return json({profile:await ownProfile(db,id)});
+ }
  const community=await communityRoute(request,env,url,auth,me);if(community)return community;
  const extraEmail=await emailRoutes(request,env,url,id);if(extraEmail)return extraEmail;
  if(path.startsWith('/api/phone')){const phone=await phoneRoute(request,env,url,auth);if(phone)return phone}
@@ -152,7 +164,7 @@ async function route(request,env,ctx){
    if((request.headers.get('content-type')||'').split(';')[0]!=='image/jpeg')return fail('Use a JPEG profile photo.');
    let bytes;try{bytes=await boundedBytes(request,512*1024)}catch{return fail('Profile photo must be under 512 KB.',413)}
    if(bytes.length<32||bytes[0]!==255||bytes[1]!==216||bytes[2]!==255||bytes.at(-2)!==255||bytes.at(-1)!==217)return fail('This is not a valid JPEG photo.');
-   const key=media.key('avatar'),version=Date.now();
+   const key=await media.key('avatar'),version=Date.now();
    await media.put(key,bytes,{httpMetadata:{contentType:'image/jpeg'}});
    try{await db.prepare('UPDATE profiles SET avatar_key=?,avatar_version=? WHERE id=?').bind(key,version,id).run()}catch(e){try{await media.delete(key)}catch{}throw e}
    if(old?.avatar_key)try{await media.delete(old.avatar_key)}catch{}
@@ -170,12 +182,15 @@ async function route(request,env,ctx){
    if(!await limit(db,'search:'+id,100,60000))return fail('Please wait before searching again.',429);
    const q=clean(url.searchParams.get('q'),25).toLowerCase().replace(/^@/,'');
    if(!validHandle(q))return json({results:[]});
-   const person=await byHandle(db,q);
-   return json({results:person&&!await suspended(db,person.id)?[await viewedProfile(db,person,id)]:[]});
+   const person=await byUsername(db,q);
+   if(!person||await suspended(db,person.id))return json({results:[]});
+   const profile=await viewedProfile(db,person,id);
+   if(q!==person.handle&&profile.details.username!==q)return json({results:[]});
+   return json({results:[profile]});
  }
  if(path==='/api/chats'&&method==='GET'){
    const now=Date.now();
-   const rows=(await db.prepare(`WITH viewer AS (SELECT ? AS id,? AS now), mine AS (SELECT *,CASE WHEN sender=? THEN recipient ELSE sender END AS peer FROM messages WHERE sender=? OR recipient=?), latest AS (SELECT peer,MAX(id) AS mid FROM mine GROUP BY peer) SELECT m.id AS latest,p.handle,p.name,p.last_seen,p.avatar_version,p.preferences,
+   const rows=(await db.prepare(`WITH viewer AS (SELECT ? AS id,? AS now), mine AS (SELECT *,CASE WHEN sender=? THEN recipient ELSE sender END AS peer FROM messages WHERE sender=? OR recipient=?), latest AS (SELECT peer,MAX(id) AS mid FROM mine GROUP BY peer) SELECT m.id AS latest,p.handle,p.name,p.last_seen,p.avatar_version,p.preferences,json_extract(p.details,'$.username') username,
    (SELECT read_id FROM receipts WHERE owner=p.id AND peer=v.id AND p.share_reads=1) seen,
    (SELECT delivered FROM receipts WHERE owner=p.id AND peer=v.id) delivered,CASE WHEN (p.share_presence=1 OR p.id=v.id) AND NOT EXISTS(SELECT 1 FROM blocks b WHERE (b.owner=v.id AND b.peer=p.id) OR (b.owner=p.id AND b.peer=v.id)) AND NOT EXISTS(SELECT 1 FROM suspensions sp WHERE sp.profile_id=p.id) THEN 1 ELSE 0 END AS presence_visible,EXISTS(SELECT 1 FROM sessions s WHERE s.profile_id=p.id AND s.expires_at>v.now AND s.last_active>v.now-75000) AS active,m.body,m.kind,m.audio_duration_ms,m.attachment_name,m.created_at,m.sender=? AS outgoing,(SELECT COUNT(*) FROM mine mi WHERE mi.peer=l.peer AND mi.recipient=? AND mi.sender<>? AND mi.id>COALESCE(r.read_id,0)) AS unread FROM latest l JOIN mine m ON m.id=l.mid JOIN profiles p ON p.id=l.peer CROSS JOIN viewer v LEFT JOIN receipts r ON r.owner=? AND r.peer=l.peer ORDER BY m.id DESC LIMIT 100`).bind(id,now,id,id,id,id,id,id,id).all()).results;
    const groups=(await db.prepare(`SELECT g.id,g.name,g.photo_version,m.id AS latest,(SELECT COUNT(*) FROM group_members x WHERE x.group_id=g.id) AS member_count,m.body,m.kind,m.audio_duration_ms,m.attachment_name,m.created_at,m.sender=? AS outgoing,(SELECT COUNT(*) FROM group_messages n WHERE n.group_id=g.id AND n.sender<>? AND n.id>gm.read_id) AS unread FROM group_members gm JOIN dev_groups g ON g.id=gm.group_id LEFT JOIN group_messages m ON m.id=(SELECT MAX(id) FROM group_messages WHERE group_id=g.id) WHERE gm.profile_id=? ORDER BY COALESCE(m.created_at,g.created_at) DESC LIMIT 100`).bind(id,id,id).all()).results;
@@ -184,9 +199,9 @@ async function route(request,env,ctx){
      AND NOT EXISTS(SELECT 1 FROM blocks WHERE (owner=? AND peer=a.owner) OR (peer=? AND owner=a.owner)) LIMIT 100`).bind(now,id,me.handle,id,id).all()).results;
    const activity=new Map(activeRows.map(a=>a.peer===me.handle?[a.handle,a.mode+'…']:[a.peer,'@'+a.handle+' '+a.mode+'…']));
    const muted=new Set((await db.prepare('SELECT peer FROM chat_settings WHERE owner=? AND muted=1').bind(id).all()).results.map(x=>x.peer));
-   return json({chats:[...rows.map(({presence_visible,active,preferences,seen,delivered,...p})=>{
+   return json({chats:[...rows.map(({presence_visible,active,preferences,seen,delivered,username,...p})=>{
      const pref=JSON.parse(preferences);
-     const profile=publicProfile(p,presence_visible,active);
+     const profile=publicProfile(p,presence_visible,active);if(username&&!pref.privateProfile&&presence_visible)profile.details.username=username;
      if(pref.hideSeen)profile.last_seen=null;if(pref.hideOnline)profile.online=null;
      return {...p,...profile,receipt:p.outgoing&&p.handle!==me.handle?(presence_visible&&me.share_reads&&seen>=p.latest?'Read':presence_visible&&delivered>=p.latest?'Delivered':'Sent'):null};
    }),...groups.map(g=>({...groupProfile(g,g.member_count),latest:g.latest,body:g.body,kind:g.kind,audio_duration_ms:g.audio_duration_ms,attachment_name:g.attachment_name,created_at:g.created_at,outgoing:g.outgoing,unread:g.unread}))].map(c=>({...c,muted:muted.has(c.handle),activity:activity.get(c.handle)})).sort((a,b)=>(b.created_at||0)-(a.created_at||0))});
@@ -214,11 +229,12 @@ async function route(request,env,ctx){
    const b=await input(request),name=clean(b.name,60);
    if(!name||!Array.isArray(b.members))return fail('Enter a group name and members.');
    const handles=[...new Set(b.members.map(x=>clean(x,25).toLowerCase().replace(/^@/,'')))].filter(x=>x!==me.handle);
-   if(handles.length<1||handles.length>20||handles.some(h=>!validHandle(h)))return fail('Add between 1 and 20 valid usernames.');
+   if(handles.length>20||handles.some(h=>!validHandle(h)))return fail('Choose up to 20 members.');
    if(!await limit(db,'group-create:'+id,10,3600000))return fail('Too many groups created. Try again later.',429);
    const members=[];
    for(const h of handles){const p=await byHandle(db,h);if(!p)return fail('User @'+h+' not found.');if(await isBlocked(db,id,p.id))return fail('Cannot add @'+h+' to this group.');members.push(p.id)}
    const details=fields(b.details,projectFields);
+   if(b.listed===true)details.listed=true;
    if(details.repository&&!validLink(details.repository))return fail('Enter an HTTPS repository URL.');
    const group=crypto.randomUUID(),now=Date.now();
    await db.batch([db.prepare('INSERT INTO dev_groups(id,name,owner,created_at,details) VALUES(?,?,?,?,?)').bind(group,name,id,now,JSON.stringify(details)),...[id,...members].map(member=>db.prepare('INSERT INTO group_members(group_id,profile_id,role) VALUES(?,?,?)').bind(group,member,member!==id&&b.viewer?'Viewer':'Contributor'))]);
@@ -242,9 +258,9 @@ async function route(request,env,ctx){
    const existing=await lookup();if(existing)return existing.target===targetId&&existing.kind==='file'?json({ok:true,id:existing.id}):fail('Upload ID already used.',409);
    if(!await limit(db,'file-send:'+id,12,60000))return fail('Too many uploads. Try again in a minute.',429);
    if(media.mediaMode==='d1'&&!await limit(db,'free-media:'+id,80,86400000))return fail('Free media daily upload allowance reached. Try again tomorrow.',429);
-   let bytes;try{bytes=await boundedBytes(request,media.maxFileBytes)}catch{return fail('Choose a file no larger than '+(media.mediaMode==='d1'?'512 KB.':'10 MB.'),413)}
+   let bytes;try{bytes=await boundedBytes(request,media.maxFileBytes)}catch{return fail('Choose a file no larger than '+Math.floor(media.maxFileBytes/1024)+' KiB.',413)}
    if(!bytes.length)return fail('Choose a non-empty file.');
-   const key=media.key('attachment');
+   const key=await media.key('attachment');
    await media.put(key,bytes,{httpMetadata:{contentType:mime}});
    try{await db.prepare('INSERT INTO '+table+'(sender,'+target+',body,kind,created_at,client_id,attachment_key,attachment_name,attachment_mime,attachment_size) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(sender,client_id) DO NOTHING').bind(id,targetId,name,'file',Date.now(),clientId,key,name,mime,bytes.length).run()}catch(e){try{await media.delete(key)}catch{}throw e}
    const saved=await lookup();if(saved?.attachment_key!==key)try{await media.delete(key)}catch{}
@@ -276,11 +292,11 @@ async function route(request,env,ctx){
    const rate=await db.prepare("SELECT COUNT(*) AS n,SUM(CASE WHEN kind='voice' THEN 1 ELSE 0 END) AS voice FROM "+table+" WHERE sender=? AND created_at>?").bind(id,Date.now()-60000).first();
    if(rate.n>=40||Number(rate.voice)>=8)return fail('You are sending messages too quickly. Please wait a minute.',429);
    if(media.mediaMode==='d1'&&!await limit(db,'free-media:'+id,80,86400000))return fail('Free media daily upload allowance reached. Try again tomorrow.',429);
-   let bytes;try{bytes=await boundedBytes(request,media.maxAudioBytes)}catch(e){if(e.message==='audio_too_large')return fail('Voice note is too large. Maximum '+(media.mediaMode==='d1'?'512 KB.':'6 MB.'),413);throw e}
+   let bytes;try{bytes=await boundedBytes(request,media.maxAudioBytes)}catch(e){if(e.message==='audio_too_large')return fail('Voice note is too large. Maximum '+Math.floor(media.maxAudioBytes/1024)+' KiB.',413);throw e}
    if(!validAudio(bytes,mime))return fail('That recording is empty or is not a supported audio file.');
    const reply=Number(url.searchParams.get('reply')||0);
    const ref=reply?await reference(db,await roomFor(db,id,peer),{reply,start:Number(url.searchParams.get('start')||0),end:Number(url.searchParams.get('end')||0)}):{};
-   const key=media.key('voice');
+   const key=await media.key('voice');
    await media.put(key,bytes,{httpMetadata:{contentType:mime}});
    try{
      await db.prepare("INSERT INTO "+table+"(sender,"+target+",body,created_at,client_id,kind,audio_key,audio_mime,audio_duration_ms,audio_size,reply,info) VALUES(?,?,?,?,?,'voice',?,?,?,?,?,?) ON CONFLICT(sender,client_id) DO NOTHING").bind(id,targetId,'Voice message',Date.now(),clientId,key,mime,duration,bytes.byteLength,reply||null,JSON.stringify(ref)).run();
@@ -312,4 +328,4 @@ async function route(request,env,ctx){
  }
  return fail('Not found',404);
 }
-export default {async fetch(request,env,ctx){try{return await route(request,env,ctx)}catch(e){if(e.message==='media_capacity_reached')return fail('Free media storage is full. Text messages still work. Contact the app administrator.',507);if(e.message==='media_size_exceeded')return fail('This media file exceeds the free storage limit (512 KB).',413);if(e.message==='bad_input')return fail('Invalid request.');if(e.message==='audio_too_large')return fail('Voice notes must be less than 6 MB.',413);if(e.message==='bad_audio')return fail('No audio recording was provided.');console.error('DevChat request failed',e.message);return fail('Something went wrong. Please try again.',500)}}};
+export default {async fetch(request,env,ctx){try{return await route(request,env,ctx)}catch(e){if(e.message==='personal_media_full')return fail('Your media allowance is full. You can still send text and code.',507);if(e.message==='media_capacity_reached')return fail('Free media storage is full. Text messages still work. Contact the app administrator.',507);if(e.message==='media_size_exceeded')return fail('This media file exceeds the free storage limit (512 KB).',413);if(e.message==='bad_input')return fail('Invalid request.');if(e.message==='audio_too_large')return fail('Voice notes must be less than 6 MB.',413);if(e.message==='bad_audio')return fail('No audio recording was provided.');console.error('DevChat request failed',e.message);return fail('Something went wrong. Please try again.',500)}}};

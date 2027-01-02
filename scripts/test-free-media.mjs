@@ -10,7 +10,7 @@ async function req(user,path,{method='GET',body,headers={}}={}){
  if(r.ok&&r.headers.get('set-cookie'))cookies.set(user,r.headers.get('set-cookie').split(';')[0]);return r;
 }
 const post=(user,path,body)=>req(user,path,{method:'POST',body:JSON.stringify(body)});
-const cfg=await (await req(null,'config')).json();assert.equal(cfg.mediaMode,'d1');assert.equal(cfg.maxAudioBytes,524288);assert.equal(cfg.maxVoiceDurationMs,60000);
+const cfg=await (await req(null,'config')).json();assert.equal(cfg.mediaMode,'d1');assert.equal(cfg.maxAudioBytes,524288);assert.equal(cfg.maxVoiceDurationMs,240000);
 for(const u of ['alice','bob','eve'])assert.equal((await post(u,'register',{name:u,handle:u,email:u+'@example.test',password:'free-media-fixture-password'})).status,200);
 // Simulate adding the migration to an already-existing deployment.
 env.sqlite.exec('DROP TABLE free_media;');
@@ -35,7 +35,7 @@ assert.equal((await req('bob',notePath,{headers:{range:'bytes=999999-'}})).statu
 assert.equal((await sendVoice('alice','bob','free-voice-01')).data.id,note.data.id);
 assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM free_media').get().n,1);
 assert.equal((await sendVoice('alice','eve','free-voice-01')).status,409);
-assert.equal((await sendVoice('alice','bob','too-long-note',wav,61000)).status,400);
+assert.equal((await sendVoice('alice','bob','too-long-note',wav,241000)).status,400);
 assert.equal((await sendVoice('alice','bob','too-large-note',new Uint8Array(524289))).status,413);
 await post('bob','block',{peer:'alice',block:true});assert.equal((await sendVoice('alice','bob','blocked-voice-01')).status,403);await post('bob','block',{peer:'alice',block:false});
 // A substantial 30-second 8 kHz mono WAV (480 KB), not just the tiny fixture.
@@ -64,6 +64,17 @@ const future=await sendVoice('alice','bob','r2-future-note');assert.equal(future
 assert.ok(env.sqlite.prepare('SELECT audio_key FROM messages WHERE id=?').get(future.data.id).audio_key.startsWith('voice/'));
 assert.deepEqual(new Uint8Array(await (await req('bob','audio/'+future.data.id)).arrayBuffer()),wav);
 delete env.VOICE;
+assert.equal((await req(null,'media-usage')).status,401);
+const allowance=await (await req('alice','media-usage')).json();
+assert.ok(allowance.used>0 && allowance.limit>=allowance.used);
+assert.equal((await (await req('eve','media-usage')).json()).used,0);
+env.DEVCHAT_USER_MEDIA_BYTES=allowance.used;
+assert.equal((await sendVoice('alice','bob','personal-quota-cap')).status,507);
+delete env.DEVCHAT_USER_MEDIA_BYTES;
+assert.equal((await sendVoice('alice','bob','longer-recording',wav,121000)).status,200);
+env.DEVCHAT_VOICE_MS=60000;
+assert.equal((await sendVoice('alice','bob','duration-limit',wav,90000)).status,400);
+delete env.DEVCHAT_VOICE_MS;
 // Enforce per-deployment count quota without deleting existing chat messages.
 env.sqlite.exec("WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<2000-(SELECT count(*) FROM free_media)) INSERT INTO free_media(object_key,size,payload,created_at) SELECT 'd1/test/'||x,1,'AA==',1 FROM n");
 assert.equal(env.sqlite.prepare('SELECT count(*) AS n FROM free_media').get().n,2000);

@@ -3,7 +3,7 @@ let features={emailReady:false,pushPublicKey:null,turnReady:false,callsReady:fal
 function configureFeatures(c){features={...features,...c};
  MAX_RECORD_MS=features.maxVoiceDurationMs||60000;MAX_RECORD_BYTES=features.maxAudioBytes||512*1024;MAX_FILE_BYTES=features.maxFileBytes||512*1024;
 
- text('mediaAllowance',features.mediaMode==='r2'?'Media storage: up to 2-minute voice notes and 10 MB files.':'Free media: voice notes up to 60 seconds / 512 KiB; photos and files up to 512 KiB each.');
+ text('mediaAllowance','Voice notes up to '+durationText(MAX_RECORD_MS)+' or '+sizeText(MAX_RECORD_BYTES)+'. Files up to '+sizeText(MAX_FILE_BYTES)+'. Larger photos are compressed before sending.');
 }
 function clearFeatureView(){vaultSession=null;vaultSelected=null;if($('vaultDialog').open)$('vaultDialog').close();isAdmin=false;offlineEnabled=false;queueRows=[];reportDraft=null;show('queueBar',false);show('adminSection',false);$('queueList').replaceChildren();$('adminReports').replaceChildren();text('accountId','');$('emailResetCode').value='';$('emailNewPassword').value='';$('verifyCode').value=''}
 async function loadFeatures(){
@@ -304,8 +304,14 @@ $('cameraCall').onclick=()=>{const tracks=callSession?.stream?.getVideoTracks()|
 $('callDialog').addEventListener('cancel',e=>{e.preventDefault();finishCall(true)});
 window.addEventListener('pagehide',()=>{const id=callSession?.id;if(id)try{navigator.sendBeacon('/api/calls/end?id='+encodeURIComponent(id),new Blob(['{}'],{type:'application/json'}))}catch{}endLocalCall()});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){pollIncoming();flushQueue()}});
-setInterval(()=>{if(me){pollIncoming();pollCall()}},2200);
-setInterval(()=>{if(me&&queueRows.length)flushQueue()},10000);
+let lastIncomingCheck=0;
+setInterval(()=>{
+ if(!me)return;
+ if(callSession){pollCall();return}
+ if(Date.now()<retryAfter||document.hidden||(dataSaver()&&Date.now()-lastIncomingCheck<6000))return;
+ lastIncomingCheck=Date.now();pollIncoming();
+},2200);
+setInterval(()=>{if(me&&!document.hidden&&Date.now()>=retryAfter&&queueRows.some(r=>!r.failed))flushQueue()},10000);
 // Cold-start offline history is explicitly opt-in and protected by a separate
 // passphrase. Cache limits: 20 recent conversations, last 40 text/code items each.
 async function vaultRecords(){if(!('indexedDB' in window))return [];const db=await openQueueDb();return idbRequest(db.transaction('vaults').objectStore('vaults').getAll())}
